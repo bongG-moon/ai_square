@@ -253,7 +253,9 @@ class StoreClient(Client):
             code = error.code
             error.close()
             raise StoreReadError({401: 'auth_required', 403: 'forbidden', 404: 'not_found'}.get(code, 'unavailable')) from None
-        except (URLError, OSError, TimeoutError):
+        except (URLError, OSError, TimeoutError, HTTPException):
+            # A response can open successfully and still end mid-body. Keep
+            # that transport failure local to this installed item's read.
             raise StoreReadError('offline') from None
         try:
             value = json.loads(raw) if len(raw) <= 4 * 1024 * 1024 else None
@@ -619,7 +621,7 @@ class Store:
             return {'error': 'auth_required'}
         except StoreReadError as error:
             return {'error': error.status}
-        except (URLError, OSError, TimeoutError):
+        except (URLError, OSError, TimeoutError, HTTPException):
             return {'error': 'offline'}
         except SquareError:
             return {'error': 'unavailable'}
@@ -1259,7 +1261,7 @@ class Store:
                 return dict(item=item, manifest={}, canInstall=False, canInspectInstall=False,
                             canRequestAccess=status.get('canRequest') is True,
                             canCancelAccessRequest=item['canCancel'],
-                            installNotice='담당자 승인 후 설치할 수 있어요.', webUrl=settings.url + '/')
+                            installNotice='담당자 승인 후 설치할 수 있어요.', webUrl=settings.url + '/?tool=' + str(tool_id))
             if type(item.get('id')) is int and item['id'] == tool_id:
                 self.remember_item(runtime, tool_id, item)
             # Only an explicit popup opening counts. GET/refresh/prepare stay
@@ -1276,7 +1278,7 @@ class Store:
             return dict(item=item, manifest=manifest, canInstall=supported, installNotice=notice,
                         canInspectInstall=inspect_zip,
                         inspectionNotice=zip_install.INSPECTION_NOTICE if inspect_zip else None,
-                        webUrl=settings.url + '/')
+                        webUrl=settings.url + '/?tool=' + str(tool_id))
         if action == 'prepareInstallRequest':
             raw = self.context.get('installRequestDirectory')
             if not isinstance(raw, str) or not Path(raw).is_absolute():

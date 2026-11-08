@@ -147,3 +147,19 @@ dialog[open]::backdrop{opacity:1}
 button.recommendation-badge:hover{border-color:var(--accent)}.recommendation-badge:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .recommendation-details{border-left:3px solid var(--accent);padding-left:14px}.recommendation-details h3{color:var(--accent)}
 @media(pointer:coarse){button.recommendation-badge{min-height:44px}.catalog-card .tags:has(.recommendation-badge){height:44px;max-height:44px}}
+.catalog-card .card-runtime-name{height:18px;min-height:18px;line-height:18px;margin-top:2px;min-width:0;color:var(--type-color,var(--accent))}
+.card-runtime-name code{display:block;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:text}
+.detail-runtime-name{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;margin-top:8px;font-size:12px;line-height:1.55;color:var(--muted)}
+.detail-runtime-name code{color:var(--type-color,var(--accent));font-family:ui-monospace,Consolas,monospace;font-size:inherit;max-width:100%;overflow-wrap:anywhere;user-select:text}
+.catalog-card .card-runtime-name[data-type="Skill"],.detail-runtime-name[data-type="Skill"] code{color:#365bc2}
+:root[data-theme=dark] .catalog-card .card-runtime-name[data-type="Skill"],:root[data-theme=dark] .detail-runtime-name[data-type="Skill"] code{color:#9abbff}
+
+/* Keep the same icon, title and declared-name hierarchy as the web catalog. */
+.catalog-card .card-top{justify-content:flex-start;align-items:center;gap:12px;min-width:0;min-height:44px;margin-bottom:10px}
+.catalog-card .card-top>.tool-symbol{flex:0 0 44px;width:44px;height:44px;border-radius:12px}
+.catalog-card .card-top>.tool-symbol svg{width:22px;height:22px}
+.card-heading{flex:1;min-width:0}
+.catalog-card .card-heading .tool-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;white-space:normal;overflow:hidden;overflow-wrap:anywhere;font-size:15px;line-height:21px}
+.card-identity-row{display:flex;align-items:center;gap:8px;min-width:0;min-height:20px;margin-top:4px}
+.catalog-card .card-identity-row .card-runtime-name{flex:1;min-width:0;margin:0}
+.card-platform{flex:0 0 auto;max-width:45%;margin-left:auto;color:var(--muted);font-size:10px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

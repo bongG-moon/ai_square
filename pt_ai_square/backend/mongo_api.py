@@ -24,6 +24,7 @@ from .package_identity import fixed_package_id, identity_fields, valid_package_i
 from .publication_urls import publication_url
 from . import taxonomy_delete
 from . import recommendations
+from .installation_identity import active_identity, SCHEMA_VERSION as IDENTITY_SCHEMA_VERSION
 
 api = Blueprint('api', __name__)
 TYPE_ALIASES={'MCP':'MCP/Tool','Tool':'MCP/Tool','Skill':'Skill','플러그인':'플러그인/하네스','하네스':'플러그인/하네스'}
@@ -32,6 +33,20 @@ def admin():
     if g.user['role'] != 'admin': raise Forbidden('관리자만 사용할 수 있습니다.')
 
 def manager(t): return g.user['role'] == 'admin' or t['owner'] == g.user['id']
+
+
+def release_installation_fields(t, version):
+    """Use current metadata for active responses, and snapshots for old releases."""
+    data = version.get('data', {})
+    if version['n'] == t.get('active'):
+        # Legacy metadata edits can change the active catalog type without a
+        # release. Match detail/search; historical receipts retain their type.
+        data = {**data, **t.get('data', {})}
+    selected = dict(t, data=data,
+                    active=version['n'], versions=[version])
+    identity = active_identity(selected, readable=True)
+    return dict(installationIdentity=identity,
+                installedSkillName=identity['name'] if identity and identity['kind'] == 'skill' else '')
 
 def tool(tid, manage=False, trash=False):
     t = db().tools.find_one({'_id': tid})
@@ -153,6 +168,9 @@ def serialize(t, stats, now, registrants=None, snapshot=None):
     # Public card fields are deliberate. All other content is withheld server-side.
     if not can_read: data = {k:data[k] for k in ['name','desc','org','orgId','category','categoryId','platform','type','workTags','approval','visibility','audience','owner']}
     data.update(guide=data.get('guide',''),environment=data.get('environment',''),changes=data.get('changes',''))
+    installation_identity = active_identity(t, readable=can_read)
+    data.update(installationIdentity=installation_identity,
+                installedSkillName=installation_identity['name'] if installation_identity and installation_identity['kind'] == 'skill' else '')
     versions = []
     identity_tool = {'packageId': fixed_package_id(t)} if can_read else None
     if can_read:
@@ -292,6 +310,7 @@ def publication_receipt(request_id):
                    pending=bool(stored.get('outbox') or stored.get('postCommit')),
                    packageRecognized=recognized,packageWarning=version.get('packageWarning',''),
                    deploymentUrl=f'/api/tools/{stored["_id"]}/releases/{version["n"]}/deployment' if recognized else None,
+                   **release_installation_fields(stored,version),
                    **identity_fields(identity_tool,version.get('package')))
 
 
@@ -362,6 +381,7 @@ def publish_prepared(raw, artifact, tid=None, *, cleanup_on_failure=True, draft_
                     raise Conflict('같은 게시 요청 번호의 내용이 다릅니다. 새 준비안을 생성하세요.')
                 return jsonify(id=existing['_id'],version=saved['n'],replayed=True,
                                pending=publish_followup_pending(existing['_id']),
+                               **release_installation_fields(existing,saved),
                                **identity_fields(existing,saved.get('package'))),200
             if request_key:
                 previous_response=replay()
@@ -369,6 +389,8 @@ def publish_prepared(raw, artifact, tid=None, *, cleanup_on_failure=True, draft_
             if t: check_revision(t,raw)
             n=max([v['n'] for v in t['versions']],default=0)+1 if t else 1
             version=dict(artifact,n=n,note=data['changes'] or '공유 버전 등록',created=time.time(),deleted=False,withdrawn=False,data={k:data[k] for k in ['guide','environment','platform','type','workflow','installProfile']})
+            version['installationIdentity'] = active_identity({'data': data, 'active': n, 'versions': [version]}, readable=True)
+            version['installationIdentitySchema'] = IDENTITY_SCHEMA_VERSION
             if getattr(g, 'api_token_id', None):
                 version['apiUsage'] = dict(user=g.user['id'], tokenId=g.api_token_id)
             if request_key:
@@ -394,7 +416,7 @@ def publish_prepared(raw, artifact, tid=None, *, cleanup_on_failure=True, draft_
                     raise
             committed=True
             if not t: pending=publish_followup_pending(tid)
-            return jsonify(id=tid,version=n,pending=pending,packageRecognized=bool(package),packageWarning=artifact.get('packageWarning',''),deploymentUrl=f'/api/tools/{tid}/releases/{n}/deployment' if package else None,**identity),201
+            return jsonify(id=tid,version=n,pending=pending,packageRecognized=bool(package),packageWarning=artifact.get('packageWarning',''),deploymentUrl=f'/api/tools/{tid}/releases/{n}/deployment' if package else None,**release_installation_fields({'data':data},version),**identity),201
     finally:
         if cleanup_on_failure and not committed and artifact['path']:
             # A network timeout may follow a committed write. Never remove a potentially referenced file.
@@ -427,10 +449,18 @@ def edit(tid):
         raise BadRequest('동작 흐름은 배포 버전에 연결됩니다. 변경한 흐름을 새 버전으로 등록하세요.')
     if data['installProfile']!=t['data'].get('installProfile'):
         raise BadRequest('설치 정보는 새 버전으로 등록하세요.')
-    current_package=next((v.get('package') for v in t['versions'] if v['n']==t['active']),None)
+    active_index = next((i for i, version in enumerate(t['versions']) if version['n'] == t['active']), None)
+    active_version = t['versions'][active_index] if active_index is not None else {}
+    current_package = active_version.get('package')
     if current_package and any(data[k]!=current_package[k] for k in ['platform','type']):
         raise BadRequest('프로그램·유형은 현재 배포 정보와 일치해야 합니다. 변경한 패키지를 새 버전으로 등록하세요.')
-    pending=cas(t,{'$set':{'data':data}},f'{data["name"]} 등록 정보 수정')
+    changes = {'data': data}
+    if 'guide' in raw:
+        if active_index is None:
+            raise Conflict('안내를 수정할 배포 버전을 찾을 수 없습니다.')
+        # Deployment downloads and rollbacks read the release snapshot.
+        changes[f'versions.{active_index}.data.guide'] = data['guide']
+    pending=cas(t,{'$set':changes},f'{data["name"]} 등록 정보 수정')
     return jsonify(ok=True,pending=pending)
 
 @api.delete('/api/tools/<int:tid>')
@@ -1043,7 +1073,7 @@ def manifest(tid):
     t=tool(tid);usable(t);v=next(v for v in t['versions'] if v['n']==t['active'])
     if v.get('deleted') or v.get('withdrawn'):
         raise NotFound('현재 배포 가능한 버전이 없습니다.')
-    return jsonify(schemaVersion=1,toolId=tid,revision=t['revision'],release=t['active'],filename=v['name'],updatePaused=t.get('paused',False),downloadUrl=f'/download/{tid}/{t["active"]}' if v['path'] else None,url=v['url'],sha256=v['sha'],bytes=v['size'],package=v.get('package'),packageWarning=v.get('packageWarning',''),workflow=v.get('data',{}).get('workflow'),installProfile=v.get('data',{}).get('installProfile'),commands=v.get('commands',{}),deploymentUrl=f'/api/tools/{tid}/releases/{v["n"]}/deployment' if v.get('package') else None,managedInstall=False,notice='배포 원본은 그대로 보관합니다. PC 자동 설치·파일 교체는 수행하지 않습니다.',**identity_fields(t,v.get('package')))
+    return jsonify(schemaVersion=1,toolId=tid,revision=t['revision'],release=t['active'],filename=v['name'],updatePaused=t.get('paused',False),downloadUrl=f'/download/{tid}/{t["active"]}' if v['path'] else None,url=v['url'],sha256=v['sha'],bytes=v['size'],package=v.get('package'),packageWarning=v.get('packageWarning',''),workflow=v.get('data',{}).get('workflow'),installProfile=v.get('data',{}).get('installProfile'),commands=v.get('commands',{}),deploymentUrl=f'/api/tools/{tid}/releases/{v["n"]}/deployment' if v.get('package') else None,managedInstall=False,notice='배포 원본은 그대로 보관합니다. PC 자동 설치·파일 교체는 수행하지 않습니다.',**release_installation_fields(t,v),**identity_fields(t,v.get('package')))
 
 @api.get('/api/tools/<int:tid>/releases/<int:n>/deployment')
 def deployment_info(tid,n):
@@ -1056,7 +1086,7 @@ def deployment_info(tid,n):
         downloadUrl=f'/download/{tid}/{n}',versionCheckUrl=f'/api/tools/{tid}/version-check?release={n}',
         authenticationRequired=True,managedInstall=False,
         installationGuide=v['data']['guide'],environment=v['data']['environment'],workflow=v['data'].get('workflow'),installProfile=v['data'].get('installProfile'),
-        notice='상대 주소는 이 웹 서비스 주소 기준입니다. 실제 설치 후 이 배포 번호를 기록하세요. SSO 인증 연결과 실행 시 확인 코드는 도구 제작자가 연결해야 합니다.',**identity_fields(t,v.get('package')))
+        notice='상대 주소는 이 웹 서비스 주소 기준입니다. 실제 설치 후 이 배포 번호를 기록하세요. SSO 인증 연결과 실행 시 확인 코드는 도구 제작자가 연결해야 합니다.',**release_installation_fields(t,v),**identity_fields(t,v.get('package')))
     response.headers['Content-Disposition']=f'attachment; filename="ai-square-{tid}-v{n}.json"'
     return response
 

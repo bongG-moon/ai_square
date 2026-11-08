@@ -24,8 +24,11 @@ if start in s:
 s=s.replace("throw Error(result.error||'요청을 처리하지 못했습니다.');", "const error=Error(result.error||'요청을 처리하지 못했습니다.');error.status=response.status;throw error;")
 s=s.replace("tab==='comments'", "tab==='comments'")
 anchor='refresh().catch(showError);setInterval('
+linked_anchor='refresh().then(openInitialToolLink).catch(showError);setInterval('
+# Normalize our one startup hook before rebuilding the maintained modules.
+if linked_anchor in s:s=s.replace(linked_anchor,anchor,1)
 at=s.rindex(anchor)
-s=s[:at]+start+'\n'.join((BASE/'frontend'/name).read_text(encoding='utf-8') for name in ['frontend_workspace.js','frontend_taxonomy.js','frontend_org_filter.js','frontend_catalog.js','frontend_upload.js','frontend_package.js','frontend_commands.js','frontend_storage.js','frontend_people.js','frontend_ax_workspace.js','frontend_grants.js','frontend_contributions.js','frontend_immersion_room.js','frontend_room_admin.js','frontend_registration_draft.js','frontend_experience.js','frontend_recommendations.js'])+'\n'+end+s[at:]
+s=s[:at]+start+'\n'.join((BASE/'frontend'/name).read_text(encoding='utf-8') for name in ['frontend_workspace.js','frontend_taxonomy.js','frontend_org_filter.js','frontend_catalog.js','frontend_upload.js','frontend_package.js','frontend_commands.js','frontend_storage.js','frontend_people.js','frontend_ax_workspace.js','frontend_grants.js','frontend_contributions.js','frontend_immersion_room.js','frontend_room_admin.js','frontend_registration_draft.js','frontend_experience.js','frontend_recommendations.js','frontend_skill_identity.js','frontend_tool_links.js'])+'\n'+end+s[at:].replace(anchor,linked_anchor,1)
 p.write_text(s,encoding='utf-8')
 p=BASE/'templates/index.html';s=p.read_text(encoding='utf-8')
 if '/static/workspace.css' not in s:s=s.replace('</head>','<link rel="stylesheet" href="/static/workspace.css"></head>')

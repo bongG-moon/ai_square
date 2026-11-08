@@ -13,7 +13,7 @@ from .post_commit import followup_pending
 from .package_identity import fixed_package_id, identity_fields
 from .local_access import current_connection_key, effective_connection_scope, expiry_status
 from .mongo_api import (publication_request, publication_artifact, publication_data,
-                        publish_prepared, tool, check_revision, payload)
+                        publish_prepared, tool, check_revision, payload, release_installation_fields)
 
 publish_drafts = Blueprint('publish_drafts', __name__)
 DRAFT_LIFETIME_SECONDS = 24 * 60 * 60
@@ -61,6 +61,8 @@ def public(row):
     value = dict(id=row['_id'], status=row['status'], created=row['created'], expires=row['expires'],
                  metadata=row['metadata'], toolId=row.get('toolId'), expectedRevision=row.get('expectedRevision'),
                  directCommitSupported=True,
+                 installationIdentity=(row.get('result') or {}).get('installationIdentity'),
+                 installedSkillName=(row.get('result') or {}).get('installedSkillName', ''),
                  reviewDigest=row['reviewDigest'], reviewUrl='/publish-review/' + row['_id'],
                  artifact=dict(name=artifact['name'], bytes=artifact['size'], sha256=artifact['sha'],
                                url=artifact['url'], commands=artifact.get('commands', {}),
@@ -156,6 +158,7 @@ def saved_result(row):
                 packageRecognized=bool(version.get('package')),
                 packageWarning=version.get('packageWarning', ''),
                 deploymentUrl=f'/api/tools/{saved["_id"]}/releases/{version["n"]}/deployment' if version.get('package') else None,
+                **release_installation_fields(saved, version),
                 **identity_fields(saved, version.get('package')))
 
 

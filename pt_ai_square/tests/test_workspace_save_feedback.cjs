@@ -47,6 +47,25 @@ function setup(){
 
 test('deployed workspace matches its maintained source',()=>{assert.ok(start>=0);assert.equal(source,maintained);});
 
+test('guide edit sends the revision and tool shown when opening the form',async()=>{
+ const h=setup(),form=h.form('edit-tool');
+ Object.assign(form.node.dataset,{toolId:'1',revision:'3'});
+ form.node.elements={approval:{checked:true}};
+ form.node.entries.push(['guide','수정한 설치 안내']);
+ // A background refresh after opening must not authorize overwriting a newer release.
+ h.context.items[0].revision=4;
+ h.context.runtime.detailId=2;
+ form.submit();
+ assert.equal(h.writes.length,1);
+ assert.equal(h.writes[0].url,'/api/tools/1');
+ assert.equal(h.writes[0].body.expectedRevision,3);
+ assert.equal(h.writes[0].body.guide,'수정한 설치 안내');
+ assert.equal(h.writes[0].body.approval,true);
+ h.writes[0].reject(Object.assign(Error('다시 열어 주세요.'),{status:409}));await tick();
+ assert.equal(h.errors[0].status,409);
+ assert.equal(form.node.dataset.saved,undefined);
+});
+
 const cases=[['idea-claim'],['subscribe'],['delete-tool'],['restore-tool'],['choose-user','grant'],['choose-user','admin'],['remove-admin'],['read-all'],['notification-open']];
 for(const [action,mode] of cases){
  test(`${action}${mode?':'+mode:''} distinguishes a confirmed save from follow-up failure`,async()=>{

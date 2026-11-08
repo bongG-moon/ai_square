@@ -11,7 +11,7 @@ import uuid
 from .config import SquareError, atomic_json, read_json, no_links, scoped_path
 from .files import extract, sha256
 from .profiles import validate_profile
-from .client import installation_download_directory
+from .client import installation_download_directory, installation_fields
 from . import transactions
 
 
@@ -80,6 +80,7 @@ class Installer:
         profile = validate_profile(manifest.get('installProfile'))
         if not profile or profile['kind'] == 'manual' or profile['host'] != 'claude' and profile['kind'] in {'skill','mcp'}:
             return {'canInstall':False,'toolId':tool_id,'release':manifest['release'],
+                    **installation_fields(manifest),
                     'reason':'이 항목에는 지원되는 자동 설치 선언이 없습니다. download_item으로 받은 뒤 설치 안내를 따르세요.', 'installed':False}
         if scope not in profile['scopes']:
             raise SquareError('이 도구는 선택한 설치 범위를 지원하지 않습니다.')
@@ -88,19 +89,24 @@ class Installer:
         if kind=='skill' and profile['slug'] in {'synced','anthropic-skills'}:
             raise SquareError('Claude가 예약한 Skill 이름입니다. 등록자에게 다른 설치 이름을 요청하세요.')
         if not manifest.get('downloadUrl'):
-            return {'canInstall':False,'reason':'URL·명령형 항목은 다운로드 파일이 없습니다. 상세 설치 안내를 확인하세요.','installed':False}
+            return {'canInstall':False,'reason':'URL·명령형 항목은 다운로드 파일이 없습니다. 상세 설치 안내를 확인하세요.','installed':False,
+                    **installation_fields(manifest)}
         if kind == 'skill' and (suffix not in {'.zip','.md'} or suffix == '.zip' and profile['entrypoint'] != 'SKILL.md'):
-            return {'canInstall':False,'reason':'Skill 자동 설치는 단일 MD 또는 최상위 SKILL.md를 포함한 ZIP을 지원합니다.','installed':False}
+            return {'canInstall':False,'reason':'Skill 자동 설치는 단일 MD 또는 최상위 SKILL.md를 포함한 ZIP을 지원합니다.','installed':False,
+                    **installation_fields(manifest)}
         if kind == 'mcp':
             cmd = profile['command']
             expected = {'.py'} if cmd['executable'] == 'python' else {'.js','.mjs','.cjs'}
             if suffix != '.zip' or not cmd['args'] or cmd['args'][0] != '{entrypoint}' or Path(profile['entrypoint']).suffix.lower() not in expected:
-                return {'canInstall':False,'reason':'MCP 자동 연결은 ZIP의 Python/Node 시작 파일을 직접 실행하는 선언만 지원합니다.','installed':False}
+                return {'canInstall':False,'reason':'MCP 자동 연결은 ZIP의 Python/Node 시작 파일을 직접 실행하는 선언만 지원합니다.','installed':False,
+                        **installation_fields(manifest)}
             executable = shutil.which(cmd['executable'])
             if not executable:
-                return {'canInstall':False,'reason':cmd['executable'] + ' 실행 환경이 없습니다. 먼저 설치 안내를 확인하세요.','installed':False}
+                return {'canInstall':False,'reason':cmd['executable'] + ' 실행 환경이 없습니다. 먼저 설치 안내를 확인하세요.','installed':False,
+                        **installation_fields(manifest)}
         if kind == 'installer' and suffix not in {'.exe','.msi','.ps1'}:
-            return {'canInstall':False,'reason':'설치기 자동 실행은 원본 EXE·MSI·PS1에만 지원됩니다.','installed':False}
+            return {'canInstall':False,'reason':'설치기 자동 실행은 원본 EXE·MSI·PS1에만 지원됩니다.','installed':False,
+                    **installation_fields(manifest)}
         destination = no_links(scope_dir / '.claude' / 'skills' / profile['slug']) if kind == 'skill' else no_links(scope_dir / '.pt-ai-square' / 'tools' / profile['slug'])
         config_file = no_links(scope_dir / ('.mcp.json' if scope == 'project' else '.claude.json')) if kind == 'mcp' else None
         install_id = self._identity(tool_id, profile['host'], scope, scope_dir)
@@ -133,6 +139,7 @@ class Installer:
         atomic_json(self.settings.state / 'plans' / (plan['id'] + '.json'),plan)
         return dict(canInstall=True,planId=plan['id'],approvalDigest=plan['approvalDigest'],toolId=tool_id,
                     release=manifest['release'],scope=scope,scopeDir=str(scope_dir),destination=str(destination),
+                    **installation_fields(manifest),
                     configurationFile=str(config_file) if config_file else None,command=plan.get('command'),arguments=plan.get('arguments'),
                     requiresConfirmation=True,notice='이 경로·범위·실행 인자를 사용자에게 보여주고 확인한 뒤 install_item을 호출하세요. 의존성은 자동 설치하지 않습니다.',
                     installerScopeNotice='설치기가 선언한 범위를 따르는지는 설치기 구현에 달려 있습니다. 관리자 승격이나 범위를 강제로 바꾸지 않습니다.' if kind=='installer' else None)
@@ -246,7 +253,8 @@ class Installer:
                 moved_old = True
             shutil.move(str(staging),str(target))
             committed_new = True
-            result = {'installed':False,'toolId':plan['toolId'],'release':current['release'],'scope':plan['scope'],'destination':str(target)}
+            result = {'installed':False,'toolId':plan['toolId'],'release':current['release'],'scope':plan['scope'],'destination':str(target),
+                      **installation_fields(current)}
             if profile['kind']=='mcp':
                 conf = read_json(config_file) if config_file.exists() else {}
                 if not isinstance(conf.get('mcpServers',{}),dict):

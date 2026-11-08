@@ -1,6 +1,9 @@
 """Read-only recovery of browser publications whose HTTP response was lost."""
 import copy
+import io
+import json
 import uuid
+import zipfile
 
 import pytest
 from pymongo.collection import Collection
@@ -27,6 +30,7 @@ def test_saved_zip_and_old_version_receipts_return_the_matching_release(app):
         assert result.json == dict(status='confirmed', id=1, version=number,
                                    pending=False, packageRecognized=False,
                                    packageWarning='', deploymentUrl=None,
+                                   installationIdentity=None, installedSkillName='',
                                    packageId=None, sourcePackageId=None, packageIdentityChanged=False)
         assert result.headers['Cache-Control'] == 'no-store'
     with app.app_context():
@@ -49,9 +53,41 @@ def test_receipt_preserves_package_result_without_exposing_server_paths(app):
     assert result['deploymentUrl'] == '/api/tools/1/releases/1/deployment'
     assert set(result) == {'status', 'id', 'version', 'pending',
                            'packageRecognized', 'packageWarning', 'deploymentUrl',
+                           'installationIdentity', 'installedSkillName',
                            'packageId', 'sourcePackageId', 'packageIdentityChanged'}
+    assert result['installationIdentity'] is None and result['installedSkillName'] == ''
     assert result['packageId'] == result['sourcePackageId'] == 'example-skill'
     assert result['packageIdentityChanged'] is False
+
+
+def test_receipts_keep_each_releases_declared_name_after_type_changes(app):
+    browser, csrf = ready(app)
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    metadata = dict(name='표시용 도구 제목', desc='업무에 사용하는 도구입니다.', owner='등록자',
+                    org='공통', category='공통 업무', platform='Claude', type='Skill',
+                    guide='설치 안내', mode='file', approval=True, clientRequestId=first)
+    original = b'---\nname: original-skill\ndescription: Example\n---\n'
+    published = browser.post('/api/tools', headers=csrf, data={
+        'metadata': json.dumps(metadata), 'artifact': (io.BytesIO(original), 'original.md')})
+    assert published.status_code == 201, published.json
+    tid = published.json['id']
+    bundle = io.BytesIO()
+    with zipfile.ZipFile(bundle, 'w') as archive:
+        archive.writestr('.mcp.json', '{"mcpServers":{"later-server":{}}}')
+    bundle.seek(0)
+    metadata.update(type='MCP/Tool', clientRequestId=second, expectedRevision=1)
+    updated = browser.post(f'/api/tools/{tid}/versions', headers=csrf, data={
+        'metadata': json.dumps(metadata), 'artifact': (bundle, 'new-source.zip')})
+    assert updated.status_code == 201, updated.json
+    for request_id, publication, kind, label, name, number in [
+        (first, published.json, 'skill', '스킬명', 'original-skill', 1),
+        (second, updated.json, 'mcp', 'MCP 이름', 'later-server', 2),
+    ]:
+        result = receipt(browser, request_id).json
+        assert result['id'] == tid and result['version'] == number
+        assert result['installationIdentity'] == publication['installationIdentity'] == {
+            'kind': kind, 'label': label, 'name': name, 'release': number}
+        assert result['installedSkillName'] == (name if kind == 'skill' else '')
 
 
 def test_missing_and_legacy_publications_are_unconfirmed_not_failed(app):

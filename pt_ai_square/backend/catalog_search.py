@@ -15,6 +15,7 @@ from werkzeug.exceptions import BadRequest
 from .storage import db
 from .tool_access import can_read
 from . import recommendations
+from .installation_identity import active_identity
 
 CANDIDATE_LIMIT = 5000
 DEPARTMENT_MEMBER_LIMIT = 10000
@@ -387,7 +388,7 @@ def search_catalog():
         query.setdefault('$and', []).append({'$or': [{'data.orgId': {'$in': ids}}, {'data.org': organization}]})
 
     projection = {('data.' + k): 1 for k in (*QUERY_FIELDS, 'type', 'platform', 'org', 'orgId', 'categoryId', 'approval', 'owner')}
-    projection.update(owner=1, created=1, departmentGrants=1, active=1, recommendationBadge=1)
+    projection.update(owner=1, created=1, departmentGrants=1, active=1, revision=1, recommendationBadge=1)
     # Only release validity fields participate; no filenames, paths or package data.
     projection.update({'versions.n': 1, 'versions.deleted': 1, 'versions.withdrawn': 1})
     total = db().tools.count_documents(query, maxTimeMS=5000)
@@ -471,13 +472,14 @@ def search_catalog():
         if curated:
             reasons.append('추천 도구입니다.' + (' ' + badge['reason'] if badge['reason'] else ''))
         item = {k: data.get(k, [] if k == 'workTags' else '') for k in ('name', 'desc', 'platform', 'org', 'orgId', 'category', 'workTags')}
-        item.update(id=tid, type=TYPE_ALIASES.get(data.get('type'), data.get('type')),
+        item.update(id=tid, active=row.get('active'), type=TYPE_ALIASES.get(data.get('type'), data.get('type')),
                     owner=data.get('owner', ''), registrantId=row.get('owner'),
                     registrantName=registrants.get(row.get('owner'), '') or '등록자 정보 없음',
                     org=taxonomy.get(data.get('orgId'), data.get('org', '')),
                     category=taxonomy.get(data.get('categoryId'), data.get('category', '')),
                     access='approved' if access else 'permission_required',
                     statistics=metric, reasons=reasons, liked=tid in liked, recommendationBadge=badge,
+                    installationIdentity=None, installedSkillName='',
                     departmentPreference=({'status': 'applied', 'distinctUsers': signal['distinctUsers'],
                                            'identitySource': recommendation['identitySource']}
                                           if signal else {'status': recommendation['status'] if recommendation['status'] != 'applied' else 'insufficient_sample'}))
@@ -485,6 +487,28 @@ def search_catalog():
     prepared.sort(key=lambda pair: pair[0])
     complete = total <= CANDIDATE_LIMIT
     available = len(prepared)
+    selected = [item for _, item in prepared[offset:offset + limit]]
+    readable_ids = [item['id'] for item in selected if item['access'] == 'approved']
+    if readable_ids:
+        # Read artifact declarations only for this page, never for every search
+        # candidate. Release/version checks keep a concurrent publish from mixing
+        # a new installation name into an older catalog summary.
+        names_projection = {'data.type': 1, 'active': 1, 'revision': 1, 'deleted': 1, 'purge': 1,
+                            'versions.n': 1, 'versions.deleted': 1, 'versions.withdrawn': 1,
+                            'versions.name': 1, 'versions.path': 1, 'versions.sha': 1,
+                            'versions.data.installProfile': 1, 'versions.package.entryPoint': 1,
+                            'versions.installationIdentity': 1, 'versions.installationIdentitySchema': 1}
+        name_tools = {tool['_id']: tool for tool in db().tools.find({'_id': {'$in': readable_ids}}, names_projection)}
+        revisions = {row['_id']: row.get('revision') for row in rows}
+        for item in selected:
+            tool = name_tools.get(item['id'])
+            if (not tool or item['access'] != 'approved' or tool.get('active') != item['active']
+                    or tool.get('revision') != revisions[item['id']]):
+                continue
+            identity = active_identity(tool, readable=True)
+            item['installationIdentity'] = identity
+            if identity and identity['kind'] == 'skill':
+                item['installedSkillName'] = identity['name']
     facets = None
     if request.args.get('facets') == 'organizations':
         organizations = {}
@@ -496,7 +520,7 @@ def search_catalog():
             value['count'] += row['count']
         facets = dict(organizations=list(organizations.values()),
                       total=sum(row['count'] for row in facet_rows))
-    return jsonify(items=[item for _, item in prepared[offset:offset + limit]], total=total,
+    return jsonify(items=selected, total=total,
                    nextOffset=offset + limit if offset + limit < available else None,
                    sort=mode, dataAsOf=now, recommendation=recommendation, facets=facets,
                    queryInterpretation={'method': 'local_concept_matching',

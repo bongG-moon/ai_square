@@ -17,6 +17,14 @@
 #square-app .sq-header-icon-group>.sq-quiet{width:36px;min-width:36px;height:36px;min-height:36px;padding:0}
 #square-app .sq-header-icon-group .ws-bell #ws-unread{right:0}
 @media(pointer:coarse){#square-app .sq-header-icon-group>.sq-quiet{width:44px;min-width:44px;height:44px;min-height:44px}}
+@media(max-width:1150px){
+ #square-app .sq-header-inner{flex-wrap:wrap;justify-content:space-between;gap:8px 14px;padding-top:12px}
+ #square-app .sq-header nav{order:3;flex:1 0 100%;min-width:0;width:100%;min-height:40px;overflow-x:auto;justify-content:flex-start}
+ #square-app .sq-header nav :is(button,a){flex:none;min-height:40px}
+ #square-app .sq-header-actions{flex:none;margin-left:auto;gap:8px}
+ #square-app .sq-session.sq-profile{flex:0 0 34px;min-width:34px;max-width:34px}
+ #square-app .sq-profile-copy{display:none}
+}
 #square-app .sq-tool .sq-tool-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:1.55;font-size:12px;margin:7px 0 0;color:#707078;min-height:calc(1.55em * 2)}
 #square-app .sq-shelf-grid .sq-tool .sq-tool-summary{display:-webkit-box;-webkit-line-clamp:1;line-clamp:1;min-height:1.55em;font-size:11px;margin-top:6px}
 #square-app .sq-rank-modes button{white-space:nowrap;padding-inline:10px}

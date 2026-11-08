@@ -76,7 +76,8 @@ claude mcp add --transport stdio --scope project pt-ai-square -- "$mcpPythonPath
 
 <section>
 <span class="step">STEP 04 · 채팅에서 KEY 연결</span><h2>“AI SQUARE 연결해줘”라고 요청하세요.</h2>
-<p>이 안내는 <strong>MCP 1.6.6 이상</strong>과 최신 웹 서버 기준입니다. KEY 연결·폴더 선택·도구 등록은 채팅에서 진행합니다. 예전 MCP는 최신 ZIP의 파일로 기존 실행 폴더를 갱신하고 AI 프로그램을 다시 시작하세요. 웹 서버만 업데이트해도 이미 설치한 MCP 코드는 바뀌지 않습니다. 기존 <code>.venv</code>와 개인 설정은 보존하며 MCP SDK는 기존 <strong>1.30.0</strong>을 사용합니다.</p>
+<p>이 안내는 <strong>MCP 1.6.7 이상</strong>과 최신 웹 서버 기준입니다. KEY 연결·폴더 선택·도구 등록은 채팅에서 진행합니다. 예전 MCP는 최신 ZIP의 파일로 기존 실행 폴더를 갱신하고 AI 프로그램을 다시 시작하세요. 웹 서버만 업데이트해도 이미 설치한 MCP 코드는 바뀌지 않습니다. 기존 <code>.venv</code>와 개인 설정은 보존하며 MCP SDK는 기존 <strong>1.30.0</strong>을 사용합니다.</p>
+<p>도구의 쉬운 제목 아래에는 실제 설치되는 이름을 함께 표시합니다. 스킬은 <code>SKILL.md</code>의 <code>name</code>, MCP는 서버 설정 이름, 플러그인은 선언 파일의 이름이나 확장 ID를 사용합니다. MCP에서도 서버가 제공한 해당 배포 버전의 이름을 안내합니다. 이름을 확인할 수 없는 예전 파일은 파일명이나 제목으로 추측하지 않습니다.</p>
 <ol><li>Claude Code에 <strong>“AI SQUARE 연결해줘”</strong>라고 요청합니다. AI가 <code>connect_account</code>를 호출해 연결할 사이트와 KEY 입력 안내를 보여줍니다.</li><li>사이트가 맞는지 확인하고 <strong>웹에서 발급한 개인 KEY를 채팅으로 전달</strong>합니다. AI가 이를 도구의 <code>key</code> 인자로 전달하므로 별도 프로그램이나 입력창을 열 필요가 없습니다.</li><li>HTTP 사이트는 <strong>표시된 정확한 주소로 KEY가 암호화되지 않고 전송되는 것에 동의</strong>해야 합니다. 지원하는 AI에서는 채팅 안의 확인 질문(HITL), 미지원 AI에서는 일반 채팅으로 동의를 받습니다. AI는 실제 동의한 주소만 <code>accept_http_origin</code>으로 전달합니다. 이미 동의하여 저장된 같은 주소는 다시 확인하지 않습니다.</li><li>실제 서버 인증에 성공하면 AI가 <strong>본인 이름·부서와 연결 결과</strong>를 알려줍니다. 잘못된 KEY나 접속 실패는 연결 완료로 처리하지 않으며 기존 정상 설정을 유지합니다.</li></ol>
 <p class="note"><strong>채팅 입력은 비밀 입력창이 아닙니다.</strong> KEY가 대화 내용·모델 입력·도구 호출 입력 기록에 남을 수 있습니다. MCP는 KEY를 결과나 오류 메시지에 다시 출력하지 않지만, 로컬 암호화 저장이 채팅 기록을 삭제하지는 않습니다.</p>
 <p>KEY를 일반 MCP 폼 elicitation으로 요청하지 않습니다. 호스트 확인 기능(HITL)은 HTTP 연결 동의처럼 비밀이 아닌 내용만 확인합니다. 폴더 위치는 일반 채팅에서 확인합니다. HTTP 동의는 전송 암호화를 제공하지 않고 회사 웹 주소·포트·SSO 방식도 바꾸지 않습니다.</p>

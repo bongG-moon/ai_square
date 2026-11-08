@@ -1,8 +1,8 @@
 {
   "antivirusCleared": false,
   "archive": "PNT-AI-Square-0.1.0-Distribution.zip",
-  "build": "50b5bbdc75f304154d53ad6728acda2f79ab45f16ba1713eb1a14d2dbb5a87c2",
-  "bytes": 1634075,
+  "build": "65246b62286506a6b2cb2ece865b15e381cc8d4c737f5d06ce5d055face68fd9",
+  "bytes": 1637270,
   "id": "pt-ai-square.store",
   "installerExecutableIncluded": false,
   "nativeHelperIncluded": false,
@@ -10,8 +10,8 @@
   "published": false,
   "serverConnectionTested": false,
   "serverPresetIncluded": false,
-  "sha256": "5cbdde4344771343b08bee2f40512f9aba2ff6a65ce9360add5614031de42484",
+  "sha256": "2973fecccd6b2abc1b32be1245aa61450bb80b5e4688dc74042579c435016887",
   "standardCompilerIncluded": true,
-  "templateSha256": "9244b4a637f75ad9b8b443c26635ec2ac397ca6a8c215980e83f787cccdbd9e9",
+  "templateSha256": "8a4d41e87bdde851ab65bd60f5068d497bec8514d530d38a38922008b5e60907",
   "version": "0.1.0"
 }

@@ -33,6 +33,40 @@ test('an authorized detail still opens normally and reports that it rendered',as
  assert.equal(h.items[0].marker,'fresh');assert.equal(h.context.runtime.detailTab,'intro');
 });
 
+test('detail-only skill name reaches the item rendered after a concurrent bootstrap',async()=>{
+ const h=setup(),previous=h.items[0],pending=h.context.detail(1);
+ const replacement={...previous,name:'Summary',revision:3};
+ h.items.splice(0,1,replacement);
+ h.requests.shift().resolve({...fresh,name:'Detail',revision:3,installedSkillName:'calendar-helper'});
+ assert.equal(await pending,true);
+ assert.deepEqual(h.opened,['Detail']);
+ assert.equal(h.context.getItem(1).installedSkillName,'calendar-helper');
+ assert.equal(previous.installedSkillName,undefined);
+});
+
+test('a prior account detail is discarded before merging into replacement items',async()=>{
+ const h=setup(),pending=h.context.detail(1);
+ h.context.server.user.id='other';
+ h.items.splice(0,1,{id:1,name:'Other account'});
+ h.requests.shift().resolve({...fresh,installedSkillName:'private-name'});
+ assert.equal(await pending,false);
+ assert.equal(h.items[0].installedSkillName,undefined);
+ assert.deepEqual(h.opened,[]);
+});
+
+test('a newer release or access restriction in bootstrap survives an older detail result',async()=>{
+ const h=setup(),pending=h.context.detail(1);
+ h.items.splice(0,1,{...h.items[0],revision:4});
+ h.requests.shift().resolve({...fresh,revision:3,installedSkillName:'old-name'});
+ await assert.rejects(pending,/다시 열어/);
+ assert.equal(h.items[0].revision,4);assert.equal(h.items[0].installedSkillName,undefined);
+ const next=h.context.detail(1);
+ h.items.splice(0,1,{...h.items[0],approval:true,access:'required'});
+ h.requests.shift().resolve({...fresh,revision:4,access:'approved',installedSkillName:'private-name'});
+ assert.equal(await next,false);assert.equal(h.items[0].installedSkillName,undefined);
+ assert.deepEqual(h.opened,['조회 권한이 필요합니다.']);
+});
+
 test('late detail success cannot overwrite a newly opened registration modal',async()=>{
  const h=setup(),pending=h.context.detail(1);
  h.context.openModal('Register','', '<form>unfinished input</form>');

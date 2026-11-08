@@ -2,6 +2,7 @@
 import io
 import json
 import threading
+from http.client import HTTPException, IncompleteRead
 from urllib.error import HTTPError
 
 import pytest
@@ -428,3 +429,92 @@ def test_installation_reader_classifies_http_errors_without_raw_body(code, statu
     for path in ('https://other.test/api/tools/4', '/api/tools/4/view', '/api/tools/4?x=1', '/api/tools/4/manifest'):
         with pytest.raises(worker.SquareError):
             client.read_installation_json(path)
+
+
+def installation_http_reader(store, handler):
+    """Exercise real bounded response reads without sockets or credentials."""
+    settings = type('Settings', (), {'url': store.settings().url,
+                                    'token': lambda _: 'synthetic-key'})()
+    calls, lock = [], threading.Lock()
+    class BrokenBody(io.BytesIO):
+        def read(self, size):
+            raise IncompleteRead(b'private-truncated-body', 100)
+    class Opener:
+        def open(self, request, timeout):
+            assert request.method == 'GET' and timeout == 3
+            path = request.full_url.removeprefix(settings.url)
+            with lock:
+                calls.append(path)
+            value = handler(path)
+            return BrokenBody() if value is None else io.BytesIO(json.dumps(value).encode())
+    client = worker.StoreClient(settings, Opener())
+    store.client_factory = lambda _: client
+    return client, calls
+
+
+def test_truncated_metadata_keeps_other_installed_items_and_cached_names(configured):
+    store, _, project, _ = configured
+    seed(store, project, 3)
+    runtime = worker.Runtime(store.settings(), home=store.home)
+    store.remember_item(runtime, 3, dict(name='보관된 이름', desc='보관된 설명'))
+    record_path = store.settings().state / 'installations.json'
+    before = record_path.read_bytes()
+    _, calls = installation_http_reader(store, lambda path: None if tid(path) == 1
+                                       else dict(id=tid(path), name='정상 도구'))
+    result = store.dispatch('installations')
+    rows = {row['toolId']: row for row in result['items']}
+    assert len(rows) == 3 and rows[1]['metadataStatus'] == 'offline'
+    assert rows[2]['name'] == '정상 도구' and rows[2]['metadataStatus'] == 'available'
+    assert rows[3]['name'] == '보관된 이름' and rows[3]['desc'] == '보관된 설명'
+    assert rows[3]['metadataStatus'] == 'cached'
+    assert sorted(calls) == ['/api/tools/1', '/api/tools/2']
+    assert record_path.read_bytes() == before
+    assert 'private-truncated-body' not in json.dumps(result)
+
+
+def test_truncated_version_check_does_not_mask_good_update_or_reuse_failed_cached_update(configured):
+    store, client, project, _ = configured
+    seed(store, project, 2)
+    reader(client, lambda path: version(tid(path)) if 'version-check' in path
+           else dict(id=tid(path), name=f'보관된 도구 {tid(path)}'))
+    assert store.dispatch('checkUpdates')['summary']['available'] == 2
+    record_path = store.settings().state / 'installations.json'
+    before = record_path.read_bytes()
+    _, calls = installation_http_reader(store, lambda path: None if tid(path) == 1 else version(2))
+    result = store.dispatch('checkUpdates')
+    rows = {row['toolId']: row for row in result['items']}
+    assert rows[1]['updateStatus'] == 'offline' and not rows[1]['updateAvailable']
+    assert not rows[1]['fromCache'] and rows[1]['name'] == '보관된 도구 1'
+    assert rows[2]['updateStatus'] == 'update_available' and rows[2]['updateAvailable']
+    assert rows[2]['name'] == '보관된 도구 2'
+    assert result['summary']['available'] == 1 and result['summary']['failed'] == 1
+    assert not result['complete'] and not result['automaticallyUpdated']
+    assert sorted(calls) == ['/api/tools/1/version-check?release=1', '/api/tools/2/version-check?release=1']
+    assert record_path.read_bytes() == before
+    assert 'private-truncated-body' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('failure', [HTTPException('private-response'), IncompleteRead(b'private-response', 100)])
+def test_installation_reader_transport_failures_are_sanitized(configured, failure):
+    store, _, _, _ = configured
+    client, _ = installation_http_reader(store, lambda path: None)
+    class BrokenBody(io.BytesIO):
+        def read(self, size):
+            raise failure
+    client.opener.open = lambda *args, **kwargs: BrokenBody()
+    with pytest.raises(worker.StoreReadError) as caught:
+        client.read_installation_json('/api/tools/1')
+    assert caught.value.status == 'offline' and 'private' not in str(caught.value)
+
+
+def test_fallback_installed_reader_classifies_transport_failure_without_hiding_programming_errors():
+    class FallbackClient:
+        def json(self, path):
+            raise IncompleteRead(b'private-response', 100)
+    runtime = type('Runtime', (), {'client': FallbackClient()})()
+    assert worker.Store.read_installation(runtime, '/api/tools/1') == {'error': 'offline'}
+    def programming_error(path):
+        raise TypeError('fixture programming error')
+    runtime.client.json = programming_error
+    with pytest.raises(TypeError, match='fixture programming error'):
+        worker.Store.read_installation(runtime, '/api/tools/1')

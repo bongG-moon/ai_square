@@ -57,16 +57,29 @@ def test_real_mcp_new_update_install_counts_and_rollback(app,server,tmp_path,mon
     assert review['targetSelectionRequired'] and not review['candidates']
     draft=runtime.prepare_publish(values,input_path,target='new')
     assert draft['status']=='pending'
+    assert draft['installationIdentity'] is None and draft['installedSkillName']==''
     with app.app_context():assert db().tools.count_documents({})==0
     with pytest.raises(SquareError):runtime.publish_item(draft['id'])
     with app.app_context():assert db().tools.count_documents({})==0
     published=chat_publish(runtime,draft);tid=published['id']
     assert published['version']==1 and runtime.publish_item(draft['id'])['version']==1
+    identity={'kind':'skill','label':'스킬명','name':'memo-summary','release':1}
+    assert published['installationIdentity']==identity and published['installedSkillName']=='memo-summary'
+    assert runtime.get_publish_status(draft['id'])['result']['installationIdentity']==identity
+    assert runtime.publish_item(draft['id'])['installationIdentity']==identity
     assert runtime.get_item(tid)['workflow']==values['workflow']
+    assert runtime.get_item(tid)['installationIdentity']==identity
     assert runtime.search_items('업무 메모')['items'][0]['id']==tid
+    assert runtime.search_items('업무 메모')['items'][0]['installationIdentity']==identity
     assert runtime.connection_status()['user']['id']=='owner'
+    assert runtime.client.manifest(tid)['installationIdentity']==identity
+    received=runtime.download_item(tid)
+    assert received['installationIdentity']==identity and received['installedSkillName']=='memo-summary'
+    assert Path(received['file']).read_bytes()==Path(draft['preparedFile']).read_bytes()
     plan=runtime.installer.prepare(tid,'project',str(workspace))
+    assert plan['installationIdentity']==identity and plan['installedSkillName']=='memo-summary'
     installed=runtime.installer.install(plan['planId'],plan['approvalDigest'],True)
+    assert installed['installationIdentity']==identity and installed['installedSkillName']=='memo-summary'
     target=workspace/'.claude/skills/mcp-e2e-memo/SKILL.md'
     assert target.read_bytes()==md.read_bytes() and installed['installed']
     if as_folder:assert (target.parent/'examples.txt').is_file()
@@ -75,10 +88,17 @@ def test_real_mcp_new_update_install_counts_and_rollback(app,server,tmp_path,mon
     values['changes']='할 일 정리 추가'
     draft2=runtime.prepare_publish(values,input_path,target='update',tool_id=tid)
     assert draft2['toolId']==tid
-    assert chat_publish(runtime,draft2)['version']==2
+    second=chat_publish(runtime,draft2)
+    assert second['version']==2 and second['installationIdentity'] is None
+    assert second['installedSkillName']==''
+    if as_folder:
+        historical=owner.get(f'/api/tools/{tid}/releases/1/deployment').json
+        assert historical['installationIdentity']==identity and historical['installedSkillName']=='memo-summary'
+        assert owner.get(f'/api/tools/{tid}/releases/2/deployment').json['installationIdentity'] is None
     assert runtime.check_updates()['items'][0]['result']['status']=='update_available'
     plan2=runtime.installer.prepare(tid,'project',str(workspace))
     updated=runtime.installer.install(plan2['planId'],plan2['approvalDigest'],True)
+    assert plan2['installationIdentity'] is None and updated['installationIdentity'] is None
     assert target.read_bytes()==md.read_bytes()
     assert owner.get(f'/api/tools/{tid}').json['downloads']==1
     with app.app_context():

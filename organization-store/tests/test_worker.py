@@ -194,6 +194,20 @@ def test_detail_preserves_owner_update_capability(configured, permission):
     assert store.dispatch('detail', {'toolId': 1})['item']['canPublishOwnUpdate'] is permission
 
 
+@pytest.mark.parametrize('restricted', [False, True])
+def test_detail_web_link_keeps_exact_tool_without_credentials(configured, restricted):
+    store, client, _, _ = configured
+    if restricted:
+        def forbidden(path, *args):
+            raise worker.StoreReadError('forbidden')
+        client.json = forbidden
+        client.access_status = lambda tool_id: dict(toolId=tool_id, access='none', canRequest=True,
+                                                    item=dict(id=tool_id, name='Restricted'))
+    result = store.dispatch('detail', {'toolId': 1})
+    assert result['webUrl'] == client.origin + '/?tool=1'
+    assert 'key=' not in result['webUrl'].lower() and 'ptsq_' not in result['webUrl']
+
+
 def test_detail_counts_only_explicit_open_and_old_server_does_not_block(configured):
     store, client, *_ = configured
     calls = []

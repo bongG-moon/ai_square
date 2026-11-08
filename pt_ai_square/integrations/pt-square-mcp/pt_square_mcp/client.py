@@ -26,6 +26,28 @@ def positive(value):
     return value
 
 
+def installation_fields(manifest):
+    """Pass through server-declared names without guessing from an install slug."""
+    identity = manifest.get('installationIdentity')
+    labels = {'skill': '스킬명', 'mcp': 'MCP 이름', 'plugin': '플러그인명'}
+    def valid_name(value):
+        return isinstance(value, str) and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}', value)
+    if 'installationIdentity' in manifest:
+        if (not isinstance(identity, dict) or identity.get('kind') not in labels
+                or identity.get('label') != labels[identity['kind']]
+                or type(identity.get('release')) is not int or identity['release'] != manifest.get('release')
+                or not valid_name(identity.get('name'))):
+            identity = None
+        skill_name = identity['name'] if identity and identity['kind'] == 'skill' else ''
+    else:
+        # Older servers may provide the original Skill-only field. Absence of
+        # both fields means unknown; profile slugs and display titles are not names.
+        skill_name = manifest.get('installedSkillName', '')
+        if not valid_name(skill_name):
+            skill_name = ''
+    return dict(installationIdentity=identity, installedSkillName=skill_name)
+
+
 def automatic_download_directory(settings, manifest):
     """Separate the same tool/version IDs on different company/test servers."""
     server = hashlib.sha256(settings.url.encode('utf-8')).hexdigest()[:12]

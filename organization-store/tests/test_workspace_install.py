@@ -51,6 +51,12 @@ class DownloadClient:
                     installProfile=dict(schemaVersion=1, kind='skill', host='claude',
                                         slug='fixture-store', scopes=['project', 'user'], entrypoint='SKILL.md'))
 
+    def json(self, path, method='GET', data=None):
+        # The canonical installer now binds local receipts to a verified user.
+        # This adapter supplies only a synthetic identity, never a real KEY/API.
+        assert path == '/api/integration/me' and method == 'GET' and data is None
+        return {'user': {'id': 'isolated-fixture-user', 'name': 'Integration fixture'}}
+
     def download(self, manifest, directory, *, update=False):
         self.downloads += 1
         directory.mkdir(parents=True, exist_ok=True)

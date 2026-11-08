@@ -229,7 +229,8 @@ def test_new_personal_key_has_uniform_publish_capability(app, request_scope):
         'Authorization': 'Bearer ' + issued['token']}).json
     assert info['key'] == {'id': issued['id'], 'scope': 'publish'}
     assert info['capabilities']['publishDraft'] is True
-    assert info['capabilities']['approvalRequired'] is True
+    assert info['capabilities']['approvalRequired'] is False
+    assert info['capabilities']['directPublish'] is True
     assert owner.get('/api/local-tokens').json['connectionKey']['scope'] == 'publish'
 
 

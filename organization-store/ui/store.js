@@ -435,6 +435,29 @@
     if (Number.isInteger(recommendation.reviewedVersion) && recommendation.reviewedVersion > 0) n.append(el('p', 'muted', `확인한 버전 v${recommendation.reviewedVersion}`));
     return n;
   }
+  function runtimeIdentity(item, activeRelease = item.active) {
+    if (item.access !== 'approved' || !Number.isSafeInteger(item.active) || item.active < 1 || activeRelease !== item.active) return null;
+    const expectedKind = {'Skill':'skill','MCP/Tool':'mcp','MCP':'mcp','Tool':'mcp','플러그인/하네스':'plugin','플러그인':'plugin','하네스':'plugin'}[item.type];
+    if (!expectedKind) return null;
+    const labels = {skill:'스킬명',mcp:'MCP 이름',plugin:'플러그인명'};
+    const declared = item.installationIdentity;
+    if (declared !== undefined) {
+      if (!declared || declared.kind !== expectedKind || declared.release !== item.active || typeof declared.name !== 'string' || !declared.name.trim()) return null;
+      return {kind:declared.kind,label:labels[declared.kind],name:declared.name.trim()};
+    }
+    if (expectedKind === 'skill' && typeof item.installedSkillName === 'string' && item.installedSkillName.trim()) {
+      return {kind:'skill',label:labels.skill,name:item.installedSkillName.trim()};
+    }
+    return null;
+  }
+  function cardRuntimeName(item) {
+    const line = el('div', 'card-runtime-name'), identity = runtimeIdentity(item);
+    if (!identity) { line.setAttribute('aria-hidden','true'); return line; }
+    line.dataset.type = item.type;
+    line.title = `${identity.label}: ${identity.name}`;
+    line.append(el('code', '', identity.name));
+    return line;
+  }
   function registrant(item) { return item.registrantName || '등록자 정보 없음'; }
   function number(item, kind) { const value = item.statistics?.[kind] ?? item[kind]; return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null; }
   function metrics(item) {
@@ -445,20 +468,33 @@
     }
     return row;
   }
+  function updateMetricDisplays(result) {
+    const item=result.item;
+    for(const card of $('results').querySelectorAll('.tool-card[data-tool-id]'))if(card.dataset.toolId===String(item.id))card.querySelector('.metrics')?.replaceWith(metrics(item));
+    if(state.detail===result&&$('detail-dialog').open)$('detail-view').querySelector('.detail-identity .metrics')?.replaceWith(metrics(item));
+  }
   function updateCard(item) {
     for (const card of $('results').querySelectorAll('.tool-card[data-tool-id]')) if (card.dataset.toolId === String(item.id)) {
       card.querySelector('.metrics')?.replaceWith(metrics(item));
       card.querySelector('.tags')?.replaceWith(cardTags(item));
+      card.querySelector('.card-runtime-name')?.replaceWith(cardRuntimeName(item));
       card.querySelector('.access-badge')?.remove();
       if (item.access && item.access !== 'approved') card.querySelector('.card-bottom').before(el('span','badge access-badge',item.access==='pending'?'승인 대기 중':'사용 승인 필요'));
     }
   }
   function toolCard(item) {
     const card = el('article', 'tool-card catalog-card'); card.dataset.toolId = item.id;
-    const top = el('div', 'card-top'); top.append(symbol(item.type));
+    const top = el('div', 'card-top'), heading = el('div', 'card-heading');
     const title = button(item.name, 'tool-title', () => detail(item.id));
+    title.title = item.name;
     title.setAttribute('aria-haspopup', 'dialog');
     title.setAttribute('aria-controls', 'detail-dialog');
+    const identity = el('div', 'card-identity-row'); identity.append(cardRuntimeName(item));
+    if (item.platform) {
+      const platform = el('span', 'card-platform', item.platform); platform.title = item.platform;
+      identity.append(platform);
+    }
+    heading.append(title, identity); top.append(symbol(item.type), heading);
     // Keep a native button for keyboard/screen-reader activation. Card surfaces
     // share that one action, while nested controls keep their own click behavior.
     card.addEventListener('click', event => {
@@ -471,7 +507,7 @@
     const tags = cardTags(item);
     const owner = el('p', 'card-owner'); owner.append(el('span', 'owner-label', '등록자'), el('span', '', registrant(item))); owner.title = `등록자 · ${registrant(item)}`;
     const foot = el('div', 'card-bottom'); foot.append(metrics(item), button('자세히 보기', 'text-button', () => detail(item.id)));
-    card.append(top, title, el('p', 'tool-desc', item.desc || '상세 화면에서 사용 방법을 확인하세요.'), tags, owner);
+    card.append(top, el('p', 'tool-desc', item.desc || '상세 화면에서 사용 방법을 확인하세요.'), tags, owner);
     if (item.access && item.access !== 'approved') card.append(el('span', 'badge access-badge', item.access==='pending'?'승인 대기 중':'사용 승인 필요'));
     card.append(foot); return card;
   }
@@ -618,11 +654,56 @@
       installationState(operation,error.code==='response_timeout'?'request-uncertain':'error',error.message);throw error;
     }
   }
+  async function refreshDownloadMetrics(result, currentConnection) {
+    try {
+      // One read after a confirmed download; never repeat the file request or
+      // count another view, and never rebuild the list or the open detail tab.
+      const refreshed=await rpc('detail',{toolId:result.item.id,recordView:false},currentConnection);
+      if(!currentConnection()||String(refreshed?.item?.id)!==String(result.item.id))return;
+      const downloads=number(refreshed.item,'downloads');
+      if(downloads===null)throw Error('다운로드 집계를 확인하지 못했어요.');
+      result.item.downloads=downloads;if(result.item.statistics)result.item.statistics.downloads=downloads;
+      updateMetricDisplays(result);
+    } catch(error) {
+      if(currentConnection()&&state.detail===result&&$('detail-dialog').open)feedback('파일을 내려받았어요. 다운로드 집계는 새로고침할 때 다시 확인해 주세요. 다운로드만으로 설치되지는 않습니다.');
+    }
+  }
   async function downloadDetail(result) {
-    const downloaded = await rpc('download', {toolId:result.item.id});
+    const origin=state.baseUrl,connection=state.connectionGeneration;
+    const currentConnection=()=>origin===state.baseUrl&&connection===state.connectionGeneration;
+    const downloaded = await rpc('download', {toolId:result.item.id},currentConnection);
+    if(!currentConnection()||!downloaded)return;
     result.downloadedFile = downloaded.file;
-    feedback('파일을 내려받았어요. 다운로드만으로 설치되지는 않습니다.');
-    if (state.detail === result && state.detailTab === 'connect') detailPanel('connect');
+    if(state.detail===result&&$('detail-dialog').open) {
+      feedback('파일을 내려받았어요. 다운로드만으로 설치되지는 않습니다.');
+      if(state.detailTab==='connect') {
+        const file=section('내려받은 파일',result.downloadedFile);file.dataset.downloadedFile='true';
+        const previous=$('detail-panel').querySelector('[data-downloaded-file]');
+        if(previous)previous.replaceWith(file);else $('detail-panel').append(file);
+      }
+    }
+    void refreshDownloadMetrics(result,currentConnection);
+  }
+  async function likeDetail(result, like) {
+    const item=result.item,previousLiked=!!item.liked,previousCount=number(item,'likes');
+    const origin=state.baseUrl,connection=state.connectionGeneration;
+    const currentConnection=()=>origin===state.baseUrl&&connection===state.connectionGeneration;
+    const response=await rpc('like',{toolId:item.id,liked:!previousLiked},currentConnection);
+    if(!currentConnection()||!response)return;
+    const liked=typeof response.liked==='boolean'?response.liked:!previousLiked;
+    const confirmedCount=typeof response.count==='number'&&Number.isFinite(response.count)&&response.count>=0;
+    // A saved desired state can succeed while the separate count query fails.
+    // Keep the known count with this action's delta, as the web client does.
+    const count=confirmedCount?Math.max(liked?1:0,Math.floor(response.count)):previousCount===null?null:Math.max(liked?1:0,previousCount+(liked?1:0)-(previousLiked?1:0));
+    item.liked=liked;item.likes=count;if(item.statistics)item.statistics.likes=count;
+    like.textContent=`${liked?'♥':'♡'} 좋아요${count===null?'':' '+count.toLocaleString('ko-KR')}`;like.setAttribute('aria-pressed',String(liked));
+    const countsPending=response.countsPending===true||!confirmedCount;
+    like.title=countsPending?'좋아요는 저장됐어요. 집계는 다음 조회 시 다시 확인합니다.':'';
+    updateMetricDisplays(result);
+    if(state.detail===result&&$('detail-dialog').open) {
+      const historyPending=response.historyPending??(response.countsPending==null&&response.pending);
+      feedback(countsPending?'좋아요는 저장됐어요. 집계는 다음 조회 시 다시 확인합니다.':historyPending?'좋아요는 저장됐어요. 이력은 다음 조회 시 동기화됩니다.':'웹과 같은 좋아요 기록에 반영했어요.');
+    }
   }
   function accessControls(result) {
     const controls=el('div','access-controls'); controls.dataset.accessTool=String(result.item.id);
@@ -693,6 +774,37 @@
       if(visible())renderAccess(state.detail);
     }
   }
+  function detailIntro(item, activeRelease) {
+    const hero = el('section', 'detail-hero');
+    hero.append(el('h3', '', item.name), el('p', '', item.desc || '등록된 설명이 없습니다.'));
+    const identity = runtimeIdentity(item, activeRelease);
+    if (identity) {
+      const line = el('div', 'detail-runtime-name');
+      line.dataset.type = item.type;
+      line.append(el('span', '', identity.label), el('code', '', identity.name));
+      hero.append(line);
+    }
+    return hero;
+  }
+  function detailWebUrl(result, tab) {
+    if(!['versions','comments'].includes(tab))return result.webUrl;
+    try {
+      const url=new URL(result.webUrl);
+      // Older servers provide only the homepage. Preserve that fallback unless
+      // the server explicitly identifies this tool in its web handoff address.
+      if(url.searchParams.getAll('tool').length!==1||url.searchParams.get('tool')!==String(result.item.id))return result.webUrl;
+      url.searchParams.set('tab',tab);return url.href;
+    } catch {return result.webUrl;}
+  }
+  async function openDetailWeb(result, tab) {
+    const target=detailWebUrl(result,tab),url=new URL(target);
+    const loopback=/^(?:(?:[^.]+\.)*localhost\.?$|127\.|\[::1\]$|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$)/i.test(url.hostname);
+    // The host permits local platform homepages only through this explicit
+    // action. It still owns scheme, credential and same-port validation.
+    const response=await rpc('host.openExternal',loopback?{url:url.origin+'/',homepage:true}:{url:target});
+    if(loopback&&state.detail===result&&$('detail-dialog').open)feedback('로컬 테스트에서는 플랫폼 홈을 열어요. 웹에서 이 도구를 선택해 주세요.');
+    return response;
+  }
   function detailPanel(tab, animate = true) {
     const result = state.detail; if (!result) return;
     const item = result.item, panel = $('detail-panel'), panelTicket=++state.detailPanelGeneration; state.detailTab = tab;
@@ -703,7 +815,7 @@
     const versions = (item.versions || []).filter(v => !v.deleted);
     const currentVersion = versions.find(v => String(v.n) === String(active));
     if (tab === 'intro') {
-      const hero = el('section','detail-hero'); hero.append(el('h3','',item.name),el('p','',item.desc || '등록된 설명이 없습니다.'));
+      const hero = detailIntro(item, active);
       const cols = el('div','detail-columns'); cols.append(metadata([['사용 프로그램',item.platform],['공유 유형',item.type],['등록 조직',item.org],['등록자',registrant(item)],['담당자',item.owner]]),metadata([['현재 플랫폼 배포',active != null ? `v${active}` : undefined],['배포일',dated(currentVersion?.created)],['공개 범위',item.visibility],['사용 권한',item.approval ? (item.access==='approved'?'사용 승인됨':item.access==='pending'?'사용 승인 대기':'담당자 승인 필요') : '사내 사용자'],['지원 수준',item.support]]));
       panel.append(hero,cols);
       const recommended = recommendationDetails(item); if (recommended) panel.append(recommended);
@@ -726,7 +838,7 @@
       if (!gated && (result.canInstall || result.canInspectInstall)) actions.append(installationButton(item.id, !result.canInstall));
       if (!gated && !result.canInstall && result.manifest?.downloadUrl) actions.append(button('AI에게 설치 요청',result.canInspectInstall?'secondary':'primary',()=>requestAiInstall(result),'install'));
       if (!gated && result.manifest?.downloadUrl) actions.append(button('파일 다운로드','secondary',()=>downloadDetail(result)));
-      if (result.webUrl) actions.append(button('웹에서 보기','text-button',()=>rpc('host.openExternal',{url:result.webUrl}),'web'));
+      if (result.webUrl) actions.append(button('웹에서 보기','text-button',()=>openDetailWeb(result),'web'));
       const progress = el('section','installation-status'); progress.id='detail-installation-status'; progress.dataset.toolId=String(item.id); progress.setAttribute('aria-live','polite'); progress.setAttribute('aria-label','설치 진행 상태'); progress.hidden=true;
       panel.append(actions,progress);
       if(!gated)panel.append(el('p','catalog-note',installGuidance(result)));
@@ -734,7 +846,7 @@
       if (item.guide) panel.append(section('등록자가 제공한 안내',item.guide));
       if (item.url) panel.append(section('연결 주소',item.url));
       if (currentVersion?.commands) for (const [scope,label] of [['user','전체 공간(내 계정)'],['project','특정 폴더']]) if (currentVersion.commands[scope]) panel.append(section(`${label} 설치 안내`,currentVersion.commands[scope]));
-      if (result.downloadedFile) panel.append(section('내려받은 파일',result.downloadedFile));
+      if (result.downloadedFile) {const file=section('내려받은 파일',result.downloadedFile);file.dataset.downloadedFile='true';panel.append(file);}
       if (item.updatePaused) panel.append(el('p','detail-callout','현재 배포는 이전 버전으로 복구한 상태입니다. 배포 이력을 확인한 뒤 사용할 버전을 결정하세요.'));
       return;
     }
@@ -778,7 +890,7 @@
         if (version.sha256) {const hash=el('details','version-hash');hash.append(el('summary','','파일 검증 정보'),el('code','',`SHA-256: ${version.sha256}`));row.append(hash);}
         panel.append(row);
       }
-      if (result.webUrl) panel.append(button('웹에서 배포 이력 보기','text-button',()=>rpc('host.openExternal',{url:result.webUrl}),'web'));
+      if (result.webUrl) panel.append(button('웹에서 배포 이력 보기','text-button',()=>openDetailWeb(result,'versions'),'web'));
       return;
     }
     panel.append(el('h3','','함께 개선하는 기능'));
@@ -789,7 +901,7 @@
       panel.append(row);
     }
     if (!item.comments?.length) panel.append(el('p','muted detail-callout','아직 등록된 의견이 없습니다.'));
-    if (result.webUrl) panel.append(button('웹에서 의견 남기기','text-button',()=>rpc('host.openExternal',{url:result.webUrl}),'web'));
+    if (result.webUrl) panel.append(button('웹에서 의견 남기기','text-button',()=>openDetailWeb(result,'comments'),'web'));
   }
   async function detail(toolId) {
     const generation=++state.detailGeneration, dialog=$('detail-dialog'), connection=state.connectionGeneration, origin=state.baseUrl;
@@ -809,10 +921,7 @@
     const top=el('div','detail-top'), identity=el('div','detail-identity'), identityText=el('div');
     identityText.append(el('strong','',item.org || '등록 조직 미지정'),el('p','',`등록자 · ${registrant(item)}`),metrics(item)); identity.append(symbol(item.type),identityText);
     const actions=el('div','detail-top-actions');
-    const like=button(`${item.liked?'♥':'♡'} 좋아요 ${number(item,'likes') ?? ''}`.trim(),'secondary',async()=>{
-      const response=await rpc('like',{toolId:item.id,liked:!item.liked}); item.liked=response.liked; item.likes=response.count; if(item.statistics)item.statistics.likes=response.count;
-      like.textContent=`${response.liked?'♥':'♡'} 좋아요 ${response.count}`;like.setAttribute('aria-pressed',String(response.liked));identityText.querySelector('.metrics')?.replaceWith(metrics(item));updateCard(item);feedback('웹과 같은 좋아요 기록에 반영했어요.');
-    }); like.setAttribute('aria-pressed',String(!!item.liked));
+    const like=button(`${item.liked?'♥':'♡'} 좋아요 ${number(item,'likes') ?? ''}`.trim(),'secondary',()=>likeDetail(result,like)); like.setAttribute('aria-pressed',String(!!item.liked));
     const gated=item.access&&item.access!=='approved';like.disabled=!!gated;if(gated)like.title='사용 승인 후 좋아요를 남길 수 있어요.';
     actions.append(like,gated?accessControls(result):button('사용 시작','primary',()=>{detailPanel('connect');$('detail-tab-connect').focus();}));top.append(identity,actions);
     const tabs=el('div','detail-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','기능 상세 탭');

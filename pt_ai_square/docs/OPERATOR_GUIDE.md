@@ -6,7 +6,11 @@
 
 최신 파일 배포 Skill은 로컬 ZIP과 설명 제작 및 검사까지만 수행합니다. 서버 연결과 검색, 다운로드, 설치, 업로드는 MCP가 담당합니다. `build_guides.py`는 호환용 CLI 원본을 보존하되 `square_client.py`와 `publish_client.py`를 다운로드 Skill ZIP에서 제외합니다. 예전 Skill을 설치한 사용자는 개인 수정분을 보관하고 기존 Skill 폴더를 최신 ZIP의 폴더로 교체해야 예전 스크립트가 남지 않습니다. MCP는 별도로 최신 ZIP을 반영하고 AI 프로그램을 다시 시작합니다.
 
-자연어 검색 및 조직 추천 보완은 서버의 `backend/catalog_search.py`에도 적용됩니다. MCP ZIP만 교체해서는 서버 검색 방식이 바뀌지 않으므로 웹 서버 코드와 MCP 1.6.6, 배포 Skill ZIP과 가이드를 함께 배포합니다. 운영 설정, MongoDB 데이터와 업로드 파일은 보존하며 기존 실행 방식과 포트를 유지합니다.
+자연어 검색, 조직 추천과 실제 설치 이름 조회는 서버의 `backend/catalog_search.py`에도 적용됩니다. 웹 서버 코드와 MCP 1.6.7, 배포 Skill ZIP과 가이드를 함께 배포합니다. 운영 설정, MongoDB 데이터와 업로드 파일은 보존하며 기존 실행 방식과 포트를 유지합니다.
+
+도구 제목과 실제 설치 이름은 별도 정보입니다. 파일 배포 Skill은 원본의 이름 선언을 확인하고 설치 안내에 적습니다. 웹과 MCP는 배포 버전의 `installationIdentity`를 사용해 스킬명, MCP 이름 또는 플러그인명을 표시합니다. 새 배포는 이 정보를 저장하고, 기존 자료는 원본 파일을 확인한 결과를 캐시합니다. 조회 권한이 필요한 자료의 이름 정보도 같은 권한 검사를 따릅니다.
+
+관리자의 전체 기능 목록은 검색과 조직, 유형, 공개 범위 필터 및 페이지 이동을 지원합니다. 기본 10개씩 표시하고 25개 또는 50개를 선택할 수 있습니다. 화면 갱신 시 적용 조건과 입력 중인 검색어, 커서 위치를 유지하며, 갱신 전에 열린 선택창은 닫아 이전 입력 요소로 선택이 전달되는 일을 방지합니다. 카드 배치와 작은 화면 메뉴 수정은 최신 `static/app.js`, `static/workspace.css`, `static/people.css`를 함께 반영해야 적용됩니다.
 
 상단 **파일 배포 Skill**과 **가이드 다운로드**는 플랫폼에 포함된 자료이며 다운로드 주소를 `runtime_config.py`에 지정하지 않습니다. 파일 배포 Skill 버튼은 같은 사이트의 `/resources/distribution-skill.zip`으로 연결되고, 서버는 `static/guides/pt-file-distribution.zip`을 `pt-file-distribution.zip`이라는 이름으로 제공합니다. 기존 `PT_AI_SQUARE_파일배포_Skill.zip`도 호환용으로 유지하며 영문 파일이 없는 이전 배포에서는 이 파일을 읽습니다. 사용자·등록자 가이드는 `/static/guides/pt-ai-square-user-guide.html`에서 받습니다. 두 버튼 모두 영문 URL과 저장 이름을 사용하므로 프록시의 한글 경로 처리에 의존하지 않습니다.
 

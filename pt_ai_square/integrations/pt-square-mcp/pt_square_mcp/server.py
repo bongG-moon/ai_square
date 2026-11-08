@@ -76,6 +76,13 @@ def make_server(config_path=DEFAULT_CONFIG):
                      '같은 부서 이용 표본이 부족하면 그 사실을 밝히고 관련도와 전체 좋아요, 다운로드 수로 비교하세요. '
                      '검색 결과가 complete=false이면 전수 순위로 표현하지 마세요. '
                      '등록 문구에 없는 기능까지 의미를 추측해 추천하지 마세요.')
+    instructions += (' 웹에 표시하는 도구 이름과 실제 설치 이름을 구분하세요. '
+                     '실제 이름은 서버가 반환한 installationIdentity의 name과 kind, release로 확인하고 해당 배포 버전의 이름만 안내하세요. '
+                     'Skill은 SKILL.md의 name, MCP는 등록되는 서버 설정 이름, 플러그인은 선언 파일의 이름이나 확장 ID를 사용합니다. '
+                     '사용하기 쉬운 제목을 작성하더라도 원본의 name, MCP 서버 키, 플러그인 식별자를 임의로 바꾸지 마세요. '
+                     'packageId, 파일명, 설치 폴더 이름을 실제 호출 이름으로 추측하지 마세요. '
+                     '이름 정보가 없으면 확인되지 않았다고 안내하고 파일을 임의로 고쳐 업로드하지 마세요. '
+                     '설치와 다운로드 결과에도 반환된 실제 이름을 짧게 함께 알려주세요.')
     instructions += (' 등록할 이름과 소개는 파일과 코드, 사용 안내를 읽고 실제 동작을 바탕으로 작성하세요. '
                      'name은 "엑셀 파일 합치기"처럼 대상과 동작을 50자 이내로 짧게 드러내고, 사용자가 확정한 이름은 임의로 바꾸지 마세요. '
                      'desc는 무엇을 넣으면 무엇을 얻는지, 어떤 일에 쓰는지 200자 이내의 1~2문장으로 적으세요. '
@@ -237,7 +244,7 @@ def make_server(config_path=DEFAULT_CONFIG):
 
     @mcp.tool(annotations=read)
     def get_item(tool_id:int)->dict:
-        """도구 설명·버전·동작 흐름·설치 안내를 조회합니다. 서버가 조회 권한을 검사합니다."""
+        """도구 설명, 버전, 동작 흐름, 설치 안내를 조회합니다. installationIdentity는 현재 배포의 실제 스킬명, MCP 이름 또는 플러그인명입니다. 표시용 도구 제목과 구분해 안내합니다. 서버가 조회 권한을 검사합니다."""
         return run('get_item',tool_id)
 
     @mcp.tool(annotations=write)
@@ -247,7 +254,7 @@ def make_server(config_path=DEFAULT_CONFIG):
 
     @mcp.tool(annotations=write)
     def download_item(tool_id:int,output_directory:str='',update:bool=False)->dict:
-        """경로 생략 시 AI_SQUARE/downloads 아래 서버·도구·버전별 자동 저장. SHA-256 확인 및 웹과 동일 고유 다운로드 집계. 업데이트는 update=true. 설치·실행하지 않습니다."""
+        """경로 생략 시 AI_SQUARE/downloads 아래 서버, 도구, 버전별 자동 저장. SHA-256 확인 및 웹과 동일 다운로드 집계. 업데이트는 update=true. installationIdentity가 있으면 내려받은 버전의 실제 설치 이름을 함께 안내합니다. 다운로드 후 설치는 별도로 진행합니다."""
         return run('download_item',tool_id,output_directory,update)
 
     @mcp.tool(annotations=read)

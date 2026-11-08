@@ -18,7 +18,7 @@ import pytest
 PACKAGE=Path(__file__).parents[1]/'integrations'/'pt-square-mcp'
 sys.path.insert(0,str(PACKAGE))
 from pt_square_mcp.config import Settings,SquareError,save_config,read_json,atomic_json,normalize_url,scoped_path,protect
-from pt_square_mcp.client import Client
+from pt_square_mcp.client import Client, installation_fields
 from pt_square_mcp.files import package,extract,inspect,safe_entries,sha256
 from pt_square_mcp.profiles import validate_profile
 from pt_square_mcp.runtime import Runtime
@@ -139,6 +139,61 @@ def test_single_md_preserved_and_folder_zip_generated(settings):
         assert z.read('SKILL.md')==raw
         assert json.loads(z.read('ai-square.json'))['workflow']['steps'][0]['title']=='메모 읽기'
         assert 'installProfile' not in json.loads(z.read('ai-square.json'))
+
+
+@pytest.mark.parametrize('kind',['skill','mcp','plugin'])
+@pytest.mark.parametrize('names_available',[False,True])
+def test_download_and_install_results_keep_server_names_without_guessing(settings,tmp_path,monkeypatch,kind,names_available):
+    if kind=='skill':
+        client=FakeClient(b'---\nname: declared-skill\n---\n# Notes\n')
+        name='declared-skill';label='스킬명'
+    elif kind=='mcp':
+        client=FakeClient(zipped({'server.py':'# not executed'}),'.zip',profile('mcp'))
+        monkeypatch.setattr('pt_square_mcp.install.shutil.which',lambda _:sys.executable)
+        name='pt-square-memo-summary';label='MCP 이름'
+    else:
+        client=FakeClient(zipped({'extension.json':'{"id":"original-extension"}'}),'.axextension',profile('manual'))
+        name='original-extension';label='플러그인명'
+    identity={'kind':kind,'label':label,'name':name,'release':1} if names_available else None
+    expected_skill=name if names_available and kind=='skill' else ''
+    if names_available:
+        client.value.update(installationIdentity=identity,installedSkillName=expected_skill)
+    runtime=Runtime(settings,client,home=tmp_path)
+    received=runtime.download_item(1)
+    plan=runtime.installer.prepare(1,'project',str(settings.roots[0]))
+    results=[received,plan]
+    assert Path(received['file']).read_bytes()==client.raw
+    if kind!='plugin':
+        results.append(runtime.installer.install(plan['planId'],plan['approvalDigest'],True))
+    else:
+        assert plan['canInstall'] is False
+    for result in results:
+        assert result['installationIdentity']==identity
+        assert result['installedSkillName']==expected_skill
+    # Results must reuse the approved manifest; no detail/source lookup is needed.
+    assert not any(path=='/api/tools/1' for path,_,_ in client.calls)
+
+
+@pytest.mark.parametrize('identity',[
+    None, {},
+    {'kind':'skill','label':'스킬명','name':'old-skill','release':1},
+    {'kind':'skill','label':'스킬명','name':'not a declared name','release':2},
+    {'kind':'plugin','label':'플러그인명','name':'real-plugin','release':2},
+])
+def test_stale_missing_or_non_skill_identity_never_leaks_legacy_skill_name(identity):
+    result=installation_fields({'release':2,'installationIdentity':identity,'installedSkillName':'old-skill'})
+    assert result['installedSkillName']==''
+    if identity and identity.get('kind')=='plugin':
+        assert result['installationIdentity']==identity
+    else:
+        assert result['installationIdentity'] is None
+
+
+def test_legacy_skill_name_is_accepted_only_when_new_identity_field_is_absent():
+    assert installation_fields({'release':2,'installedSkillName':'legacy-skill'})=={
+        'installationIdentity':None,'installedSkillName':'legacy-skill'}
+    assert installation_fields({'release':2,'installedSkillName':'Friendly tool title'})=={
+        'installationIdentity':None,'installedSkillName':''}
 
 
 @pytest.mark.parametrize('name',['../x','/abs','C:/bad','bad\\path','x:ads','CON.txt','a./bad','a/../b'])

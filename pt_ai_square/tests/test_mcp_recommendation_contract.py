@@ -52,4 +52,7 @@ def test_advertised_search_guidance_preserves_evidence_and_read_only_boundary(tm
     assert '보안 인증이나 모든 버전의 품질 보증이 아닙니다' in tool.description
     assert '관련 없는 도구를 추천 배지만 보고 앞으로 옮기지 마세요' in server.instructions
     assert 'needs_review' in server.instructions
+    assert 'installationIdentity' in server.instructions
+    assert '원본의 name, MCP 서버 키, 플러그인 식별자를 임의로 바꾸지 마세요' in server.instructions
+    assert 'packageId, 파일명, 설치 폴더 이름을 실제 호출 이름으로 추측하지 마세요' in server.instructions
     assert list(tmp_path.iterdir()) == []

@@ -37,6 +37,34 @@ def post(c,h,blob,url='/api/tools',file_name='tool.zip',**extra):
     return c.post(url,headers=h,data={'metadata':json.dumps(meta),'artifact':(io.BytesIO(blob),file_name)})
 
 
+def test_edit_installation_guide_tracks_only_the_active_release(app):
+    owner, csrf = ready(app)
+    member, member_csrf = ready(app, 'member')
+    admin, admin_csrf = ready(app, 'admin')
+    source = bundle()
+    first = post(owner, csrf, source, approval=True).json
+    tool = f'/api/tools/{first["id"]}'
+    guide = '압축을 푼 뒤\nClaude에서 연결하세요.'
+    edit = {'guide': guide, 'expectedRevision': 1}
+    assert member.patch(tool, headers=member_csrf, json=edit).status_code == 403
+    assert owner.patch(tool, headers=csrf, json={**edit, 'guide': '  '}).status_code == 400
+    assert owner.patch(tool, headers=csrf, json=edit).status_code == 200
+    details = owner.get(tool).json
+    assert details['guide'] == guide and details['active'] == 1 and len(details['versions']) == 1
+    deployment = owner.get(first['deploymentUrl']).json
+    assert deployment['installationGuide'] == guide
+    assert deployment['sha256'] == hashlib.sha256(source).hexdigest()
+    assert member.get(first['deploymentUrl']).status_code == 403
+
+    second = post(owner, csrf, source, tool + '/versions', expectedRevision=2, guide='두 번째 안내').json
+    assert owner.patch(tool, headers=csrf, json={**edit, 'expectedRevision': 2}).status_code == 409
+    assert admin.patch(tool, headers=admin_csrf, json={'guide': '수정한 두 번째 안내', 'expectedRevision': 3}).status_code == 200
+    assert owner.get(second['deploymentUrl']).json['installationGuide'] == '수정한 두 번째 안내'
+    assert owner.get(first['deploymentUrl']).json['installationGuide'] == guide
+    assert owner.post(tool + '/rollback', headers=csrf, json={'version': 1, 'expectedRevision': 4}).status_code == 200
+    assert owner.get(tool).json['guide'] == guide
+
+
 @pytest.mark.parametrize('file_name', ['tool.zip', 'PNT-AI-Square.axextension'])
 def test_inspect_publish_original_bytes_versions_and_rollback(app,file_name):
     c,h=ready(app);v1=bundle()

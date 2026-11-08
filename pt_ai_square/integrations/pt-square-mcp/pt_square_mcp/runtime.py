@@ -4,7 +4,7 @@ import threading
 import uuid
 from urllib.parse import urlencode
 
-from .client import Client, positive, automatic_download_directory
+from .client import Client, positive, automatic_download_directory, installation_fields
 from .config import AuthenticationRequired, SquareError, Settings, atomic_json, scoped_path, no_links
 from .files import inspect, package, sha256
 from .install import Installer, digest
@@ -90,6 +90,7 @@ class Runtime:
             receipt_pending=True
         return {'downloaded':True,'installed':False,'file':str(artifact),'toolId':tool_id,'release':manifest['release'],
                 'sha256':manifest['sha256'],'receiptPending':receipt_pending,
+                **installation_fields(manifest),
                 'notice':'웹과 동일한 다운로드 API를 사용합니다. 같은 사번의 반복 수신은 추가 점수가 없습니다.'}
 
     def check_updates(self,tool_id=None):

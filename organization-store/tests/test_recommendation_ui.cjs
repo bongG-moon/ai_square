@@ -14,6 +14,7 @@ function setup() {
       setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return this.attributes[k]; },
       addEventListener(k, fn) { this[k] = fn; },
       replaceWith(child) { const i = this.parent.children.indexOf(this); child.parent = this.parent; this.parent.children[i] = child; },
+      before(child) { const i = this.parent.children.indexOf(this); child.parent=this.parent;this.parent.children.splice(i,0,child); },
       remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
       querySelector(selector) { return find(this, selector.slice(1)); },
       set textContent(value) { this.text = String(value); }, get textContent() { return this.text; }};
@@ -75,4 +76,25 @@ test('a refreshed detail removes a superseded recommendation from the visible ca
   assert.ok(find(card, 'recommendation-badge'));
   c.updateCard({...value, recommendationBadge: {active: false, status: 'needs_review'}});
   assert.equal(find(card, 'recommendation-badge'), undefined); assert.equal(find(card, 'tags').children[0].text, 'Skill');
+});
+
+test('catalog heading places names next to the icon and hides stale or restricted identity', () => {
+  const {c, cards} = setup();
+  const value = {...item(),platform:'Claude',active:2,installationIdentity:{kind:'skill',label:'스킬명',name:'meeting-notes-helper',release:2}};
+  const card = c.toolCard(value);card.dataset.toolId=String(value.id);cards.push(card);
+  const top=card.children[0],heading=top.children[1],identity=heading.children[1];
+  assert.equal(top.cls,'card-top');assert.equal(top.children[0].cls,'tool-symbol');
+  assert.equal(heading.cls,'card-heading');assert.equal(heading.children[0].cls,'tool-title');
+  assert.equal(heading.children[0].title,value.name);
+  assert.equal(identity.cls,'card-identity-row');
+  assert.equal(identity.children[0].cls,'card-runtime-name');
+  assert.equal(identity.children[0].children[0].text,'meeting-notes-helper');
+  assert.equal(identity.children[1].cls,'card-platform');assert.equal(identity.children[1].text,'Claude');
+  assert.equal(card.children[1].cls,'tool-desc');
+  c.updateCard({...value,active:3});
+  assert.equal(find(card,'card-runtime-name').children.length,0);
+  c.updateCard(value);
+  assert.equal(find(card,'card-runtime-name').children[0].text,'meeting-notes-helper');
+  c.updateCard({...value,access:'denied'});
+  assert.equal(find(card,'card-runtime-name').attributes['aria-hidden'],'true');
 });
