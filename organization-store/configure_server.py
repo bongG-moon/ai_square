@@ -83,7 +83,7 @@ def guide(origin, version):
 5. {transport}
 6. 연결 후 기능 검색·상세 확인·좋아요·다운로드를 사용할 수 있습니다.
 
-별도로 .axextension 파일을 받은 경우에는 최신 AX Workspace의 파일 연결로 더블클릭합니다. Windows 앱 선택 창이 뜨거나 .zip 파일을 받은 경우에는 AX Workspace → 설정 → 추가 기능 → 확장 ZIP 가져오기에서 파일을 선택할 수도 있습니다.
+별도로 .axextension 파일을 받은 경우에는 최신 AX Workspace의 파일 연결로 더블클릭합니다. Windows 앱 선택 창이 뜨거나 .zip 파일을 받은 경우에는 AX Workspace → 설정 → 확장 파일 가져오기에서 파일을 선택할 수도 있습니다.
 
 사용 범위
 - 기존 대화·업무·작성 중인 입력과 개인 Claude 설정은 유지됩니다.

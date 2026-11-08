@@ -45,7 +45,7 @@ def create_upload(output, origin, *, source=HERE, vendor=CANONICAL, file_extensi
         '설명: Setup.exe를 실행하면 AX Workspace 설치 확인창이 열립니다. 앱에서 설치 후 개인 KEY로 연결합니다. 서버 주소는 포함되어 있습니다.\n\n'
         'EXE는 ZIP 메타데이터 자동 불러오기 대상이 아닙니다. 위 설명과 분류를 직접 입력하세요.\n'
         if file_extension == '.exe' else
-        '설명: AX Workspace 설정 → 추가 기능 → 확장 ZIP 가져오기에서 파일을 선택해 설치한 뒤 개인 KEY로 연결합니다. 서버 주소는 포함되어 있습니다.\n\n'
+        '설명: AX Workspace 설정 → 확장 파일 가져오기에서 파일을 선택해 설치한 뒤 개인 KEY로 연결합니다. 서버 주소는 포함되어 있습니다.\n\n'
         '일반 도구 등록에서는 ZIP의 ai-square.json을 읽어 설명과 설치 안내를 가져올 수 있습니다.\n'
     )
     (output / '등록안내.txt').write_text(
