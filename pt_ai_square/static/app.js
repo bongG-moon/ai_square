@@ -1684,7 +1684,7 @@ function renderProfile(retryFailedPhoto=false){
  // Base refresh writes the session label, so rebuild only if that text replaced the profile.
  if(signature===profileSignature&&$('#sq-session .sq-profile-name')){if(retryFailedPhoto)retryFailedProfilePhoto(photo);return;}
  profileSignature=signature;
- $('#sq-session').innerHTML=`<span class="sq-profile-copy"><strong class="sq-profile-name">${esc(name)}${/\bTL$/.test(name)?'':' <span>TL</span>'}</strong><small>${esc(org)}</small></span><span class="sq-profile-avatar"><span aria-hidden="true">${esc([...name][0]||'?')}</span>${photo?`<img class="sq-profile-photo" src="${photo}" width="34" height="34" alt="" referrerpolicy="no-referrer">`:''}</span>`;
+ $('#sq-session').innerHTML=`<span class="sq-profile-copy"><strong class="sq-profile-name" title="${esc(name)}">${esc(name)}${/\bTL$/.test(name)?'':' <span>TL</span>'}</strong><small title="${esc(org)}">${esc(org)}</small></span><span class="sq-profile-avatar"><span aria-hidden="true">${esc([...name][0]||'?')}</span>${photo?`<img class="sq-profile-photo" src="${photo}" width="34" height="34" alt="" referrerpolicy="no-referrer">`:''}</span>`;
  $('#sq-session').setAttribute('aria-label',`${name} · ${org}`);
 }
 async function loadPeopleRanks(){
