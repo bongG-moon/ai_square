@@ -621,6 +621,47 @@
 #square-app .ws-taxonomy-delete-confirm:not(:disabled):hover{background:#985664}
 @media(max-width:520px){#square-app .ws-taxonomy-actions{gap:4px}#square-app .ws-taxonomy-actions .sq-secondary{padding-inline:8px}#square-app .ws-taxonomy-usage>div{padding:12px 10px}#square-app .ws-taxonomy-delete-actions button{flex:1}}
 
+/* Administration uses less vertical whitespace while preserving control sizes. */
+#square-app:has(#sq-workspace:not([hidden])>.ws-admin-summary) .sq-heading{padding-top:22px;padding-bottom:18px}
+#square-app #sq-workspace:has(>.ws-admin-summary)>.ws-summary{padding-bottom:12px;row-gap:10px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-surface{padding-bottom:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-tabs{padding-top:5px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-tabs button{min-height:40px;padding-top:8px;padding-bottom:8px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-panel-head{padding-top:14px;padding-bottom:10px;row-gap:10px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-panel-head>[data-action="taxonomy-mappings"]{color:var(--sq-blue);background:#f1f5ff;border-color:#dce5fb}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-row{min-height:62px;padding-top:8px;padding-bottom:8px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-taxonomy .ws-panel-head{padding-top:10px;padding-bottom:8px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-taxonomy .ws-row{min-height:56px;padding-top:6px;padding-bottom:6px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-empty{padding-top:24px;padding-bottom:24px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-management-filters{padding:12px;row-gap:10px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-management-filter-summary{margin-top:10px;margin-bottom:6px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-management-pagination{margin-top:4px;padding-top:14px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-capacity-cards{margin-bottom:14px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-capacity-cards article{padding:14px}
+#square-app #sq-workspace:has(>.ws-admin-summary) #sq-capacity-form{margin-top:16px;padding-top:14px}
+#square-app #sq-workspace:has(>.ws-admin-summary) #sq-capacity-form legend{margin-bottom:10px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-capacity-choices{margin-bottom:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-capacity-choices label{padding:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) #sq-capacity-form .sq-form-grid{row-gap:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) #sq-capacity-form .sq-actions{margin-top:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-capacity-foot{margin-top:14px;padding-top:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-activity{padding-top:16px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-activity-head{margin-bottom:14px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-activity-filters{padding-top:12px;padding-bottom:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-activity-presets{margin-bottom:10px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .ws-activity-result-head{padding-top:14px;padding-bottom:8px;min-height:50px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .room-admin{padding-top:18px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .room-admin-head p{margin-top:6px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .room-admin-toolbar{margin-top:16px;margin-bottom:10px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .room-admin-row{padding-top:12px;padding-bottom:12px}
+#square-app #sq-workspace:has(>.ws-admin-summary) .room-admin-empty{padding-top:28px;padding-bottom:28px}
+@media(max-width:760px){
+ #square-app:has(#sq-workspace:not([hidden])>.ws-admin-summary) .sq-heading{padding-top:18px;padding-bottom:14px}
+}
+@media(pointer:coarse){
+ #square-app #sq-workspace:has(>.ws-admin-summary) :is(.ws-tabs button,.sq-row-actions button,.ws-row>button,.ws-panel-head>button,.ws-taxonomy-actions button,.ws-summary-action>button){min-height:44px}
+}
+
 /* Recommendation metadata stays on the card's existing compact footer row. */
 #square-app .sq-tool-footer{gap:8px}
 #square-app .sq-tool-metadata{display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:visible}
@@ -712,3 +753,45 @@
 #square-app :is([data-action="subscribe"],[data-action="ax-subscription"])[aria-pressed="false"]{background:#f5f6f8;color:#6d7382;border:1px solid #e2e5eb}
 #square-app :is([data-action="subscribe"],[data-action="ax-subscription"])[aria-pressed="true"]:hover{background:#e2eaff;border-color:#afc2f3}
 #square-app :is([data-action="subscribe"],[data-action="ax-subscription"])[aria-pressed="false"]:hover{background:#ebedf2;color:#505b70}
+
+/* Organization aliases are separate from the visible catalog taxonomy. */
+#square-app #sq-dialog:has(.ws-org-mapping-manager){width:min(900px,calc(100vw - 36px))}
+#square-app .ws-org-mapping-intro{margin:0;color:#748096;font-size:13px;line-height:1.8}
+#square-app .ws-org-mapping-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 12px}
+#square-app .ws-org-mapping-search{display:flex;align-items:center;gap:9px;width:min(360px,100%);padding:0 12px;border:1px solid #e1e6ef;border-radius:11px;background:#f8f9fc}
+#square-app .ws-org-mapping-search:focus-within{border-color:#a8bcee;outline:2px solid #e1eaff;outline-offset:0}
+#square-app .ws-org-mapping-search>svg{width:16px;height:16px;flex:none;color:#8c98ac}
+#square-app .ws-org-mapping-search input{width:100%;min-width:0;min-height:42px;padding:10px 0;border:0;background:transparent;font-size:12px;color:#526078}
+#square-app .ws-org-mapping-search input:focus{outline:none;box-shadow:none}
+#square-app #ws-org-mapping-count{flex:none;font-size:11px;color:#8690a2;font-variant-numeric:tabular-nums}
+#square-app .ws-org-mapping-list{border-top:1px solid #e8ebf2}
+#square-app .ws-org-mapping-row{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr) auto;align-items:center;gap:16px;padding:18px 0;border-bottom:1px solid #e8ebf2}
+#square-app :is(.ws-org-mapping-source,.ws-org-mapping-destination){display:grid;min-width:0;gap:5px}
+#square-app :is(.ws-org-mapping-source,.ws-org-mapping-destination)>span{font-size:10px;color:#939caf}
+#square-app :is(.ws-org-mapping-source,.ws-org-mapping-destination)>strong{font-size:14px;line-height:1.5;color:#46536c;overflow-wrap:anywhere}
+#square-app :is(.ws-org-mapping-source,.ws-org-mapping-destination)>small{font-size:11px;line-height:1.6;color:#818da1;overflow-wrap:anywhere}
+#square-app .ws-org-mapping-arrow{display:grid;place-items:center;color:#9aa8c2}
+#square-app .ws-org-mapping-arrow svg{width:19px;height:19px}
+#square-app .ws-org-mapping-row-actions{display:flex;align-items:center;gap:14px}
+#square-app .ws-org-mapping-row-actions>span{font-size:11px;color:#8490a5;white-space:nowrap}
+#square-app .ws-org-mapping-row-actions .sq-secondary{min-height:34px;padding:7px 12px;border-radius:9px;font-size:12px;color:#526ba9;background:#f3f6fe;border:1px solid #dde5f8}
+#square-app .ws-org-mapping-warning{color:#a17c4c!important}
+#square-app .ws-org-mapping-editor{display:grid;gap:20px}
+#square-app .ws-org-mapping-edit-summary{display:flex;align-items:center;gap:14px}
+#square-app .ws-org-mapping-symbol{display:grid;place-items:center;width:46px;height:46px;flex:none;border-radius:14px;background:#edf2ff;color:#4e71cf}
+#square-app .ws-org-mapping-symbol svg{width:22px;height:22px}
+#square-app .ws-org-mapping-edit-summary strong{display:block;font-size:18px;line-height:1.5;overflow-wrap:anywhere}
+#square-app .ws-org-mapping-edit-summary div>span{display:block;margin-top:4px;font-size:11px;color:#8490a4;overflow-wrap:anywhere}
+#square-app .ws-org-mapping-current{display:grid;gap:6px;padding:15px 17px;border:1px solid #e5eaf3;border-radius:12px;background:#f8f9fc}
+#square-app .ws-org-mapping-current>span{font-size:11px;color:#8490a3}
+#square-app .ws-org-mapping-current>strong{font-size:15px;color:#53627e;overflow-wrap:anywhere}
+#square-app .ws-org-mapping-current>small{font-size:11px;color:#8490a4;overflow-wrap:anywhere}
+#square-app .ws-org-mapping-impact{margin:0;font-size:12px;color:#7b879b;line-height:1.7}
+#square-app .ws-org-mapping-impact strong{color:#4c67a9;font-weight:600}
+#square-app .ws-org-mapping-editor .sq-field{margin:0}
+#square-app .ws-org-mapping-editor .sq-field>small{color:#8390a4;line-height:1.7;font-size:11px}
+#square-app .ws-org-mapping-scope{margin:0;padding:13px 15px;border-radius:10px;background:#f6f8fc;font-size:12px;color:#7c889e;line-height:1.8}
+#square-app .ws-org-mapping-editor :is(.sq-error,.sq-callout){margin:0}
+#square-app .ws-org-mapping-actions{margin:4px 0 0;padding-top:18px;border-top:1px solid #e8ebf2;gap:8px}
+#square-app .ws-org-mapping-actions>span{flex:1;color:#929bab;font-size:10px;line-height:1.7}
+@media(max-width:600px){#square-app #sq-dialog:has(.ws-org-mapping-manager){width:calc(100vw - 20px)}#square-app .ws-org-mapping-toolbar{flex-wrap:wrap;gap:9px}#square-app .ws-org-mapping-search{width:100%}#square-app .ws-org-mapping-row{grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:10px;padding:16px 0}#square-app .ws-org-mapping-row-actions{grid-column:1/-1;justify-content:flex-end;gap:12px}#square-app .ws-org-mapping-actions{flex-wrap:wrap}#square-app .ws-org-mapping-actions>span{flex-basis:100%}}

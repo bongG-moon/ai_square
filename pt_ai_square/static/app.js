@@ -790,7 +790,7 @@ function renderWorkspace(){
  const tabs=isAdmin?[['tools','전체 기능'],['trash','휴지통'],['requests','권한 관리'],['taxonomy','조직·업무'],['admins','관리자 설정'],['storage','저장 공간'],['activity','사용 이력'],['room-admin','몰입룸 신청']]:[['tools','내 등록 기능'],['contributions','내 기여도'],['trash','휴지통'],['requests','권한 관리'],['feedback','피드백']];
  if(!tabs.some(t=>t[0]===work.tab))work.tab='tools';
  const list=managementItems();const pending=requests.filter(r=>r.status==='대기'&&(isAdmin||r.ownerId===server.user.id)).length;
- let html=`<div class="ws-summary"><div><span>공유한 기능</span><strong>${list.filter(x=>!x.deleted).length}<small>개</small></strong></div><div><span>승인 대기</span><strong>${pending}<small>건</small></strong></div><div><span>새로운 피드백</span><strong>${list.reduce((n,x)=>n+x.comments.filter(c=>c.status==='접수').length,0)}<small>건</small></strong></div><div class="ws-summary-action">${button('register',icon('plus')+' 기능 등록','sq-primary')}</div></div><div class="ws-surface"><div class="sq-tabs ws-tabs">${tabs.map(([id,label])=>button('workspace-tab',label,'',`data-tab="${id}" aria-pressed="${work.tab===id}"`)).join('')}</div>`;
+ let html=`<div class="ws-summary${isAdmin?' ws-admin-summary':''}"><div><span>공유한 기능</span><strong>${list.filter(x=>!x.deleted).length}<small>개</small></strong></div><div><span>승인 대기</span><strong>${pending}<small>건</small></strong></div><div><span>새로운 피드백</span><strong>${list.reduce((n,x)=>n+x.comments.filter(c=>c.status==='접수').length,0)}<small>건</small></strong></div><div class="ws-summary-action">${button('register',icon('plus')+' 기능 등록','sq-primary')}</div></div><div class="ws-surface${isAdmin?' ws-admin-surface':''}"><div class="sq-tabs ws-tabs">${tabs.map(([id,label])=>button('workspace-tab',label,'',`data-tab="${id}" aria-pressed="${work.tab===id}"`)).join('')}</div>`;
  if(work.tab==='tools'||work.tab==='trash'){
   const trash=work.tab==='trash',rows=list.filter(x=>!!x.deleted===trash);
   const filteredRows=isAdmin&&!trash?adminToolMatches(rows):rows;
@@ -819,7 +819,7 @@ function renderWorkspace(){
  if(work.tab==='contributions'&&!isAdmin)ensureContributions();
  if(work.tab==='room-admin'&&isAdmin)ensureAdminRoom();
 }
-function taxonomyPanel(){return `<div class="ws-panel-head"><div><h2>조직과 업무 분류</h2><p>검색과 등록 화면의 분류를 관리합니다. 사용 중인 분류는 다른 항목으로 이관한 뒤 삭제할 수 있습니다.</p></div></div><div class="ws-taxonomy">${[['organization','조직',organizations],['category','업무',server.categories||[]]].map(([kind,label,rows])=>`<section><div class="ws-panel-head"><h3>${label}</h3>${button('taxonomy-edit',icon('plus')+' 추가','sq-link',`data-kind="${kind}"`)}</div>${rows.map(x=>`<div class="ws-row"><span class="ws-order">${x.order}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${x.deletionPending?'삭제 처리 중':x.enabled?'선택 가능':'사용 중지 / 기존 기록 유지'}</p></div><div class="ws-taxonomy-actions">${button('taxonomy-edit',icon('pencil'),'sq-icon',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 수정" ${x.deletionPending?'disabled':''}`)}${button('taxonomy-delete',icon(x.deletionPending?'refresh-cw':'trash-2')+(x.deletionPending?' 마무리':' 삭제'),'sq-secondary ws-danger',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 삭제"`)}</div></div>`).join('')}</section>`).join('')}</div>`;}
+function taxonomyPanel(){return `<div class="ws-panel-head"><div><h2>조직과 업무 분류</h2><p>검색과 등록 화면의 분류를 관리합니다. 사용 중인 분류는 다른 항목으로 이관한 뒤 삭제할 수 있습니다.</p></div>${button('taxonomy-mappings',icon('arrow-right-left')+' 조직 매핑 관리','sq-secondary','type="button"')}</div><div class="ws-taxonomy">${[['organization','조직',organizations],['category','업무',server.categories||[]]].map(([kind,label,rows])=>`<section><div class="ws-panel-head"><h3>${label}</h3>${button('taxonomy-edit',icon('plus')+' 추가','sq-link',`data-kind="${kind}"`)}</div>${rows.map(x=>`<div class="ws-row"><span class="ws-order">${x.order}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${x.deletionPending?'삭제 처리 중':x.enabled?'선택 가능':'사용 중지 / 기존 기록 유지'}</p></div><div class="ws-taxonomy-actions">${button('taxonomy-edit',icon('pencil'),'sq-icon',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 수정" ${x.deletionPending?'disabled':''}`)}${button('taxonomy-delete',icon(x.deletionPending?'refresh-cw':'trash-2')+(x.deletionPending?' 마무리':' 삭제'),'sq-secondary ws-danger',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 삭제"`)}</div></div>`).join('')}</section>`).join('')}</div>`;}
 
 function renderDetailViews(x){
  const summary=$('.sq-detail-id p');if(!summary)return;
@@ -1164,8 +1164,119 @@ actions['taxonomy-delete-cancel']=()=>{if(taxonomyDeletionVisible(taxonomyDeleti
 actions['taxonomy-delete-refresh']=async()=>{const s=taxonomyDeletion;if(!taxonomyDeletionVisible(s)||s.busy)return;s.busy=true;try{taxonomyDeletedFilters(s,s.lockedTargetId);await refresh();if(taxonomyDeletionVisible(s))closeModal();}catch(error){if(taxonomyDeletionVisible(s))showError(error);}finally{s.busy=false;}};
 actions['taxonomy-confirm-delete']=confirmTaxonomyDeletion;
 root.addEventListener('change',event=>{
+ if(event.target.id==='ws-org-mapping-target'){organizationMappingTargetChanged(event);return;}
  const s=taxonomyDeletion;if(event.target.id!=='ws-taxonomy-delete-target'||!s||!taxonomyDeletionVisible(s)||s.busy||s.lockedTargetId)return;
  s.selected=event.target.value;const error=$('#ws-taxonomy-delete-error');if(error){error.hidden=true;error.textContent='';}taxonomyDeleteControls(s);
+});
+
+// Deleted SSO organizations stay as aliases. Correcting an alias must never
+// move every member or tool of its previous destination indiscriminately.
+let organizationMapping=null;
+function organizationMappingCurrent(s){return !!s&&organizationMapping===s&&s.user===String(server.user.id)&&server.user.role==='admin';}
+function organizationMappingVisible(s){return organizationMappingCurrent(s)&&s.view===runtime.detailLoadToken&&$('#sq-dialog')?.open;}
+function organizationMappingBusy(){
+ if(organizationMapping?.busy){announce('변경 결과를 확인하고 있습니다. 잠시 기다려 주세요.');return true;}
+ return false;
+}
+function organizationMappingRowValid(row){return !!row&&typeof row.id==='string'&&typeof row.name==='string'&&Number.isSafeInteger(row.revision)&&row.revision>=0;}
+function organizationMappingTargetsValid(targets){return Array.isArray(targets)&&targets.every(row=>row&&typeof row.id==='string'&&typeof row.name==='string');}
+function organizationMappingSearch(value){return String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');}
+function organizationMappingRows(s){
+ const terms=String(s.query||'').trim().split(/\s+/).filter(Boolean).map(organizationMappingSearch);
+ return s.rows.filter(row=>{const text=[row.name,row.ssoCode,row.targetName,row.effectiveTargetName].map(organizationMappingSearch).join(' ');return terms.every(term=>text.includes(term));});
+}
+function organizationMappingListHTML(s){
+ const rows=organizationMappingRows(s);
+ const summary=$('#ws-org-mapping-count');if(summary)summary.textContent=`전체 ${s.rows.length}개 중 ${rows.length}개`;
+ return rows.map(row=>`<article class="ws-org-mapping-row"><div class="ws-org-mapping-source"><span>삭제한 조직</span><strong>${esc(row.name)}</strong><small>${row.ssoCode?'부서 코드 '+esc(row.ssoCode):'부서 코드 없음'}</small></div><span class="ws-org-mapping-arrow" aria-hidden="true">${icon('arrow-right')}</span><div class="ws-org-mapping-destination"><span>연결된 조직</span><strong>${esc(row.targetName||row.effectiveTargetName||'연결 확인 필요')}</strong>${row.effectiveTargetName&&row.effectiveTargetId!==row.targetId?`<small>최종 적용: ${esc(row.effectiveTargetName)}</small>`:''}${row.blocked?`<small class="ws-org-mapping-warning">${esc(row.reason||'연결 상태를 확인해 주세요.')}</small>`:row.pending?'<small class="ws-org-mapping-warning">변경 처리 중</small>':''}</div><div class="ws-org-mapping-row-actions"><span>${Number.isSafeInteger(row.userCount)?row.userCount:0}명</span>${button('taxonomy-mapping-edit',row.pending?'마무리':'변경','sq-secondary',`type="button" data-id="${esc(row.id)}" aria-label="${esc(row.name)} 매핑 ${row.pending?'마무리':'변경'}"`)}</div></article>`).join('')||`<div class="ws-empty"><h3>${s.rows.length?'검색 결과가 없습니다.':'아직 통합한 조직이 없습니다.'}</h3><p>${s.rows.length?'조직 이름이나 부서 코드로 다시 찾아보세요.':'조직을 삭제하거나 이관하면 연결 정보가 여기에 표시됩니다.'}</p></div>`;
+}
+function renderOrganizationMappings(s){
+ const html=`<div class="ws-org-mapping-manager"><p class="ws-org-mapping-intro">삭제한 조직이 어느 조직으로 연결되는지 확인하고 수정하세요. 기존 사용자와 이후 로그인에 같은 연결 정보가 적용됩니다.</p><div class="ws-org-mapping-toolbar"><label class="ws-org-mapping-search">${icon('search')}<input id="ws-org-mapping-query" type="search" aria-label="조직 매핑 검색" placeholder="조직 이름 또는 부서 코드 검색" value="${esc(s.query)}"></label><span id="ws-org-mapping-count" role="status"></span></div><div id="ws-org-mapping-list" class="ws-org-mapping-list">${organizationMappingListHTML(s)}</div><div class="sq-actions ws-org-mapping-actions"><span>사용자 수는 원래 조직을 기준으로 집계합니다.</span>${button('taxonomy-mapping-list-reload',icon('refresh-cw')+' 새로고침','sq-secondary','type="button"')}${button('taxonomy-mapping-close','닫기','sq-primary','type="button"')}</div></div>`;
+ openModal('조직 매핑 관리','조직과 업무 분류',html);s.view=runtime.detailLoadToken;
+ const count=$('#ws-org-mapping-count');if(count)count.textContent=`전체 ${s.rows.length}개 중 ${organizationMappingRows(s).length}개`;
+}
+async function openOrganizationMappings(query=''){
+ if(server.user.role!=='admin'||organizationMappingBusy())return;
+ const s={user:String(server.user.id),mode:'list',query:String(query),rows:[],busy:false};organizationMapping=s;
+ openModal('조직 매핑 관리','조직과 업무 분류','<div class="ws-empty" role="status"><h3>조직 연결 정보를 확인하고 있습니다.</h3><p>잠시만 기다려 주세요.</p></div>');s.view=runtime.detailLoadToken;
+ try{
+  const result=await requestAPI('/api/taxonomy/organization-mappings','GET',undefined,{timeoutMs:10000,redirectOnAuth:false});
+  if(!organizationMappingVisible(s))return;
+  if(!Array.isArray(result.mappings)||!result.mappings.every(organizationMappingRowValid)||!organizationMappingTargetsValid(result.targets))throw Error('조직 매핑 정보를 확인하지 못했습니다. 다시 시도해 주세요.');
+  s.rows=result.mappings;renderOrganizationMappings(s);
+ }catch(error){
+  if(!organizationMappingVisible(s))return;
+  openModal('조직 매핑을 불러오지 못했습니다','조직과 업무 분류',`<p class="sq-error" role="alert">${esc(error.message||'잠시 후 다시 시도해 주세요.')}</p><div class="sq-actions">${button('taxonomy-mapping-close','닫기','sq-secondary')}${button('taxonomy-mapping-list-reload','다시 시도','sq-primary')}</div>`);s.view=runtime.detailLoadToken;
+ }
+}
+function organizationMappingError(s,message){
+ if(!organizationMappingVisible(s))return;
+ const error=$('#ws-org-mapping-error');if(error){error.hidden=false;error.textContent=message;error.focus?.();}
+ const recovery=$('#ws-org-mapping-recovery');if(recovery)recovery.hidden=false;
+}
+function organizationMappingControls(s){
+ if(!organizationMappingVisible(s)||s.mode!=='edit')return;
+ const select=$('#ws-org-mapping-target'),save=$('[data-action="taxonomy-mapping-save"]');
+ if(select){select.disabled=s.busy||s.requiresReload||!!s.lockedTargetId||!!s.preview?.blocked;const trigger=select.nextElementSibling;if(trigger?.classList.contains('ws-select'))trigger.disabled=select.disabled;}
+ if(save){save.disabled=s.busy||s.done||s.requiresReload||!!s.preview?.blocked||!s.selected;save.textContent=s.busy?'처리 중…':s.lockedTargetId?'변경 마무리':'매핑 변경';save.setAttribute('aria-busy',String(s.busy));}
+ const back=$('[data-action="taxonomy-mapping-back"]');if(back)back.disabled=s.busy;
+}
+function renderOrganizationMappingEditor(s){
+ const p=s.preview,targets=p.targets.filter(row=>row.id!==s.id&&(row.id!==p.targetId||s.lockedTargetId));
+ if(s.lockedTargetId&&!targets.some(row=>row.id===s.lockedTargetId))targets.push({id:s.lockedTargetId,name:p.targetName||s.lockedTargetId});
+ const html=`<div class="ws-org-mapping-editor"><div class="ws-org-mapping-edit-summary"><span class="ws-org-mapping-symbol">${icon('arrow-right-left')}</span><div><strong>${esc(p.name)}</strong><span>${p.ssoCode?'원본 부서 코드 '+esc(p.ssoCode):'원본 부서 코드 없음'}</span></div></div><div class="ws-org-mapping-current"><span>현재 연결된 조직</span><strong>${esc(p.targetName||p.effectiveTargetName||'연결 확인 필요')}</strong>${p.effectiveTargetName&&p.effectiveTargetId!==p.targetId?`<small>최종 적용 조직: ${esc(p.effectiveTargetName)}</small>`:''}</div><p class="ws-org-mapping-impact">연결된 사용자 <strong>${p.affectedUsers}명</strong>${p.pending?'의 변경 처리를 마무리합니다.':'에게 변경 사항이 적용됩니다.'}</p>${p.blocked?`<p class="sq-callout" role="status">${esc(p.reason||'현재 변경할 수 없습니다. 연결 상태를 다시 확인해 주세요.')}</p>`:''}${targets.length?`<label class="sq-field"><span>변경할 조직</span><select id="ws-org-mapping-target" aria-label="변경할 조직" required><option value="" disabled ${s.selected?'':'selected'}>연결할 조직 선택</option>${targets.map(row=>`<option value="${esc(row.id)}" ${s.selected===row.id?'selected':''}>${esc(row.name)}</option>`).join('')}</select><small>${s.lockedTargetId?'이미 시작한 변경을 같은 대상으로 마무리합니다.':'조직을 선택한 뒤 아래 매핑 변경 버튼을 눌러 적용하세요.'}</small></label>`:'<p class="sq-callout" role="status">선택할 수 있는 다른 조직이 없습니다. 조직 목록에서 사용할 조직을 먼저 추가하거나 활성화해 주세요.</p>'}<p class="ws-org-mapping-scope">사용자 조직과 이후 로그인에 적용됩니다. 기존 도구의 조직 분류와 SSO 원본 부서 정보는 유지됩니다.</p><p id="ws-org-mapping-error" class="sq-error" role="alert" tabindex="-1" hidden></p><div id="ws-org-mapping-recovery" hidden>${button('taxonomy-mapping-reload','상태 다시 확인','sq-link','type="button"')}</div><div class="sq-actions ws-org-mapping-actions">${button('taxonomy-mapping-back','목록으로','sq-secondary','type="button"')}${button('taxonomy-mapping-save',s.lockedTargetId?'변경 마무리':'매핑 변경','sq-primary',`type="button" ${!s.selected||p.blocked?'disabled':''}`)}</div></div>`;
+ openModal('조직 매핑 변경','조직과 업무 분류',html);s.view=runtime.detailLoadToken;organizationMappingControls(s);
+}
+async function openOrganizationMappingEditor(id){
+ if(server.user.role!=='admin'||organizationMappingBusy())return;
+ const s={id:String(id),user:String(server.user.id),query:organizationMapping?.query||'',mode:'edit',preview:null,selected:'',busy:false};organizationMapping=s;
+ openModal('조직 매핑 변경','조직과 업무 분류','<div class="ws-empty" role="status"><h3>현재 연결 상태를 확인하고 있습니다.</h3><p>잠시만 기다려 주세요.</p></div>');s.view=runtime.detailLoadToken;
+ try{
+  const p=await requestAPI(`/api/taxonomy/${encodeURIComponent(s.id)}/organization-mapping`,'GET',undefined,{timeoutMs:10000,redirectOnAuth:false});
+  if(!organizationMappingVisible(s))return;
+  if(!organizationMappingRowValid(p)||p.id!==s.id||!organizationMappingTargetsValid(p.targets)||!Number.isSafeInteger(p.affectedUsers)||p.affectedUsers<0)throw Error('조직 연결 상태를 확인하지 못했습니다. 다시 시도해 주세요.');
+  s.preview=p;s.lockedTargetId=p.lockedTargetId||null;s.selected=s.lockedTargetId||'';renderOrganizationMappingEditor(s);
+ }catch(error){
+  if(!organizationMappingVisible(s))return;
+  openModal('조직 매핑을 확인하지 못했습니다','조직과 업무 분류',`<p class="sq-error" role="alert">${esc(error.message||'다시 확인해 주세요.')}</p><div class="sq-actions">${button('taxonomy-mapping-back','목록으로','sq-secondary')}${button('taxonomy-mapping-reload','다시 확인','sq-primary')}</div>`);s.view=runtime.detailLoadToken;
+ }
+}
+function organizationMappingTargetChanged(event){
+ const s=organizationMapping;if(!organizationMappingVisible(s)||s.mode!=='edit'||s.busy||s.requiresReload||s.lockedTargetId||s.preview?.blocked)return;
+ s.selected=event.target.value;const error=$('#ws-org-mapping-error');if(error){error.hidden=true;error.textContent='';}organizationMappingControls(s);
+}
+async function saveOrganizationMapping(){
+ const s=organizationMapping;if(!organizationMappingVisible(s)||s.mode!=='edit'||!s.preview||s.busy||s.done||s.requiresReload||s.preview.blocked)return;
+ const p=s.preview,selected=s.lockedTargetId||$('#ws-org-mapping-target')?.value||s.selected;
+ if(!selected||selected===s.id||!s.lockedTargetId&&(!p.targets.some(row=>row.id===selected)||selected===p.targetId)){organizationMappingError(s,'변경할 다른 조직을 선택해 주세요.');return;}
+ s.selected=selected;s.busy=true;organizationMappingControls(s);
+ try{
+  const result=await requestAPI(`/api/taxonomy/${encodeURIComponent(s.id)}/organization-mapping`,'POST',{confirmed:true,targetId:selected,expectedRevision:p.revision},{timeoutMs:30000,redirectOnAuth:false});
+  if(!result.ok||result.id!==s.id||result.targetId!==selected||!Number.isSafeInteger(result.revision)||result.revision<=p.revision){const error=Error('변경 결과를 확인하지 못했습니다. 상태를 다시 확인해 주세요.');error.uncertain=true;throw error;}
+  s.done=true;if(!organizationMappingCurrent(s))return;
+  const visible=organizationMappingVisible(s);if(visible)closeModal();s.completionView=runtime.detailLoadToken;
+  await afterWorkspaceSave(async()=>{
+   await refresh();
+   if(visible&&organizationMappingCurrent(s)&&s.completionView===runtime.detailLoadToken&&!$('#sq-dialog')?.open){s.busy=false;announce(`${p.name}의 조직 연결을 변경했습니다.`);await openOrganizationMappings(s.query);}
+  });
+ }catch(error){
+  if(!organizationMappingCurrent(s))return;
+  if(s.done){if(s.completionView===runtime.detailLoadToken&&!$('#sq-dialog')?.open)showError(error);return;}
+  if(error.uncertain||error.status===503)s.lockedTargetId=selected;
+  if(error.status===409)s.requiresReload=true;
+  organizationMappingError(s,error.uncertain?'서버 응답을 확인하지 못했습니다. 선택한 조직은 유지됩니다. 같은 내용으로 다시 시도하거나 상태를 다시 확인해 주세요.':error.message||'매핑을 변경하지 못했습니다. 상태를 다시 확인해 주세요.');
+ }finally{s.busy=false;organizationMappingControls(s);}
+}
+actions['taxonomy-mappings']=()=>openOrganizationMappings();
+actions['taxonomy-mapping-list-reload']=()=>{const s=organizationMapping;if(organizationMappingVisible(s)&&!s.busy)return openOrganizationMappings(s.query);};
+actions['taxonomy-mapping-edit']=b=>{const s=organizationMapping;if(organizationMappingVisible(s)&&s.mode==='list'&&!s.busy&&s.rows.some(row=>row.id===b.dataset.id))return openOrganizationMappingEditor(b.dataset.id);};
+actions['taxonomy-mapping-close']=()=>{const s=organizationMapping;if(organizationMappingVisible(s)&&!s.busy)closeModal();};
+actions['taxonomy-mapping-back']=()=>{const s=organizationMapping;if(organizationMappingVisible(s)&&!s.busy)return openOrganizationMappings(s.query);};
+actions['taxonomy-mapping-reload']=()=>{const s=organizationMapping;if(organizationMappingVisible(s)&&s.mode==='edit'&&!s.busy)return openOrganizationMappingEditor(s.id);};
+actions['taxonomy-mapping-save']=saveOrganizationMapping;
+root.addEventListener('input',event=>{
+ const s=organizationMapping;if(event.target.id!=='ws-org-mapping-query'||!organizationMappingVisible(s)||s.mode!=='list')return;
+ s.query=event.target.value;const list=$('#ws-org-mapping-list');if(list){list.innerHTML=organizationMappingListHTML(s);mountIcons();}
 });
 
 // Keep the catalog organization choices on one line and put overflow in a

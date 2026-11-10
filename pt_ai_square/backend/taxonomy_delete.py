@@ -74,7 +74,8 @@ def resolve_alias(row):
         if row['_id'] in visited:
             raise Conflict('조직 이관 정보를 확인해 주세요.')
         visited.add(row['_id'])
-        key = (row.get('deletion') or {}).get('targetId')
+        key = ((row.get('organizationMapping') or {}).get('targetId')
+               if row['kind'] == 'organization' else None) or (row.get('deletion') or {}).get('targetId')
         if not key and row['kind'] == 'organization':
             key = 'organization-0'
         row = db().taxonomy.find_one({'_id': key, 'kind': row['kind']}) if key else None
@@ -141,6 +142,8 @@ def remove(key, raw):
     source = _source(key)
     if key == 'organization-0':
         raise BadRequest('공통 조직은 기본 항목이므로 삭제할 수 없습니다.')
+    if source['kind'] == 'organization' and db().taxonomy.find_one({'organizationMapping.state': 'pending'}, {'_id': 1}):
+        raise Conflict('진행 중인 조직 매핑 변경을 먼저 마무리해 주세요.')
     target_id = raw.get('targetId')
     if target_id is not None and (not isinstance(target_id, str) or len(target_id) > 200):
         raise BadRequest('이관할 항목을 확인해 주세요.')

@@ -23,6 +23,7 @@ from .catalog_snapshot import CatalogSnapshot
 from .package_identity import fixed_package_id, identity_fields, valid_package_id
 from .publication_urls import publication_url
 from . import taxonomy_delete
+from . import organization_mapping
 from . import recommendations
 from .installation_identity import active_identity, SCHEMA_VERSION as IDENTITY_SCHEMA_VERSION
 
@@ -908,6 +909,7 @@ def users():
 def taxonomy():
     admin();raw=payload();kind=raw.get('kind');name=text(raw,'name',80)
     if kind not in {'organization','category'}: raise BadRequest('분류 종류를 확인해 주세요.')
+    if kind=='organization' and db().taxonomy.find_one({'organizationMapping.state':'pending'},{'_id':1}): raise Conflict('진행 중인 조직 매핑 변경을 먼저 마무리해 주세요.')
     enabled=raw.get('enabled',True);order=raw.get('order',0)
     if not isinstance(enabled,bool) or type(order)!=int or not 0<=order<=999: raise BadRequest('사용 여부와 표시 순서를 확인해 주세요.')
     key=raw.get('id') or uuid.uuid4().hex
@@ -923,6 +925,21 @@ def taxonomy():
 def taxonomy_deletion_preview(key):
     admin()
     return jsonify(taxonomy_delete.preview(key))
+
+@api.get('/api/taxonomy/organization-mappings')
+def organization_mappings():
+    admin()
+    return jsonify(organization_mapping.listing())
+
+@api.get('/api/taxonomy/<key>/organization-mapping')
+def organization_mapping_preview(key):
+    admin()
+    return jsonify(organization_mapping.preview(key))
+
+@api.post('/api/taxonomy/<key>/organization-mapping')
+def organization_mapping_update(key):
+    admin()
+    return jsonify(organization_mapping.update(key,payload()))
 
 @api.post('/api/taxonomy/<key>/delete')
 def taxonomy_remove(key):

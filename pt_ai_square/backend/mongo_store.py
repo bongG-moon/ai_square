@@ -295,6 +295,7 @@ def _ensure_user(uid, name, org='공통', org_code=None):
     if org_code: db().taxonomy.update_one({'_id': tax['_id']}, {'$set': {'ssoCode': org_code}})
     # Keep original SSO codes on the alias row. Never overwrite the transfer
     # target's department code with that of a deleted catalog organization.
+    sso_org_id = tax['_id']
     tax = resolve_alias(tax)
     if not tax:
         raise RuntimeError('The default catalog organization is unavailable')
@@ -302,7 +303,7 @@ def _ensure_user(uid, name, org='공통', org_code=None):
     # grants and connection-key pointers must survive an SSO profile refresh.
     # Keep the four company SSO fields explicitly as well as the existing UI
     # aliases. Department display names may change while the SSO code stays.
-    values = {'name': name, 'orgId': tax['_id'], 'emp_no': uid,
+    values = {'name': name, 'orgId': tax['_id'], 'ssoOrgId': sso_org_id, 'emp_no': uid,
               'emp_name': name, 'dept': org, 'dept_cd': str(org_code or '')}
     db().users.update_one({'_id': uid}, {'$set': values, '$setOnInsert': {'enabled': True, 'created': time.time()}}, upsert=True)
 
