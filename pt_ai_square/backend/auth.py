@@ -86,6 +86,10 @@ def install_auth(app):
         # A browser cookie must never inherit a preceding personal KEY identity.
         g.pop('api_token_id', None)
         g.pop('api_token_scope', None)
+        # Only this exact endpoint has its own registration-only HMAC guard.
+        # It never inherits browser sessions or personal catalog credentials.
+        if request.endpoint == 'app_registrations.register':
+            return
         if request.endpoint in {'static','health'}: return
         # This prebuilt guide has the same public visibility as /static. An
         # explicit personal KEY still follows the unchanged API allowlist.

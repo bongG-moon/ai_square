@@ -45,6 +45,10 @@ def init_app(app, overrides=None):
         init_db(app);init_activity(app)
         @app.before_request
         def migration_guard():
+            # This route owns HMAC authentication and checks migrations only
+            # before a live write. Its dry-run branch must not touch MongoDB.
+            if request.endpoint == 'app_registrations.register':
+                return
             if db().migrations.find_one({'state':'running'}, {'_id':1}):
                 return jsonify(error='데이터 이전 중입니다. 이전 작업을 완료한 후 다시 접속해 주세요.'),503
         install_auth(app);app.register_blueprint(api)
@@ -58,6 +62,8 @@ def init_app(app, overrides=None):
         app.register_blueprint(ax_workspace)
         from .backend.immersion_room import immersion_room
         app.register_blueprint(immersion_room)
+    from .backend.app_registrations import app_registrations
+    app.register_blueprint(app_registrations)
     from .backend.room_holidays import install_room_holidays
     install_room_holidays(app)
     from .backend.distribution_skill import distribution_skill

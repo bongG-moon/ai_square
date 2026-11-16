@@ -76,6 +76,19 @@ MONGODB_URI = ''
 # 시험 자료를 분리하려면 'pt_ai_square_test'처럼 다른 이름을 사용하세요. 기존 자료가 이동되지는 않습니다.
 MONGODB_DATABASE = 'pt_ai_square'
 
+# AX Workspace 설치/업데이트 집계 전용 API입니다. 기존 웹과 같은 포트를 사용합니다.
+# 기본 False이며 기존 로그인과 개인 KEY 인증에는 영향을 주지 않습니다.
+# 자세한 설정과 DB 저장 없는 POST 점검: docs/APP_REGISTRATION_API.md
+PTAI_AX_REGISTRATION_ENABLED = False
+
+# 운영 담당자가 생성한 32~256자 전용 비밀키를 서버와 점검 프로그램에 동일하게 사용합니다.
+# 기존 개인 KEY나 MongoDB 비밀번호와는 다른 값입니다. 실제 키는 Git/공개 ZIP에 넣지 않습니다.
+# 예시 파일의 빈 값은 채우지 않은 템플릿입니다. 운영 runtime_config.py 또는 환경변수에만 지정합니다.
+PTAI_AX_REGISTRATION_KEY = ''
+
+# 기존 MongoDB URI와 DB를 재사용하고, 집계 문서만 전용 컬렉션에 저장합니다.
+PTAI_AX_REGISTRATION_COLLECTION = 'ax_workspace_version_users'
+
 # 이전 버전의 활동 이력을 가져올 때 참조하는 기존 컬렉션 이름입니다. 일반 운영은 기본값 유지.
 # 현재 좋아요·다운로드 이력의 저장 위치 전체를 바꾸는 설정이 아닙니다.
 PTAI_ACTIVITY_COLLECTION = 'square_activity_events'
