@@ -58,3 +58,15 @@ def test_wrong_registration_key_rejected_without_database(registration_app, tmp_
     assert report['category'] != 'post_test_ok'
     assert database.calls == []
     assert KEY not in result.stdout
+
+
+def test_disabled_api_response_is_distinguished_from_upstream_503(registration_app, tmp_path):
+    app, database = registration_app
+    app.config['AX_REGISTRATION_ENABLED'] = False
+    result, report = exercise(app, tmp_path, KEY)
+    assert report['httpStatus'] == 503
+    assert report['serverErrorCode'] == 'registration_unavailable'
+    assert report['platformConfirmed'] is True
+    assert report['collectionReadiness'] == 'not_tested'
+    assert database.calls == []
+    assert KEY not in result.stdout

@@ -86,6 +86,22 @@ python ai_square_connection_check.py --post-test --url "http://웹주소:기존�
 
 성공 응답에는 `service=P&T AI SQUARE`, `protocol=ax-registration-v1`, `status=ok`, `authenticated=true`, `dryRun=true`, `persisted=false`가 모두 있어야 합니다. 이 시험은 실제 DB 쓰기 권한과 앱 업데이트 이벤트까지 확인하는 시험이 아닙니다.
 
+### 재시작 후에도 503인 경우
+
+점검 도구 1.1.1 이상은 서버 JSON의 서비스명, 프로토콜, 오류 상태가 일치할 때만 허용된 `serverErrorCode`를 결과에 표시합니다. `registration_unavailable`이면 이 집계 API가 설정을 유효하게 읽지 못한 상태입니다. 오류 코드가 없거나 `server_error`이면 앞단 응답, 다른 서비스 또는 불명확한 응답일 수 있으므로 설정 오류로 단정하지 않습니다. 서버 오류 전문이나 비밀키는 결과에 복사하지 않습니다.
+
+웹 서버의 실제 운영 폴더에서 다음 명령을 실행하면 비밀값을 출력하지 않고 설정을 확인할 수 있습니다. `check_app_registration_config.py`는 웹 저장소의 `scripts` 폴더에 있습니다.
+
+```shell
+python scripts/check_app_registration_config.py --config runtime_config.py --json
+```
+
+다른 곳에 점검 파일을 저장했다면 `python check_app_registration_config.py --config "실제웹폴더/runtime_config.py" --json`처럼 실제 설정 파일을 지정합니다. 파일의 리터럴 값과 현재 프로세스 환경변수만 확인하며 웹을 시작하거나 DB에 연결하지 않습니다.
+
+`enabled`, `keyLength`, `keyValid`, `collectionValid`, `environmentOverrides`, `configuredApiReady`, `deployment`를 확인합니다. 환경변수에 집계 값이 있으면 파일 값보다 우선합니다. 설정이 정상인데 `deployment.settingsLoaderSupportsRegistration`이 False이면 운영 폴더의 `config.py`에 새 설정 읽기가 반영됐는지 확인합니다. `registrationModuleExists`도 함께 확인합니다.
+
+설정 파일에 함수 호출이나 실행 코드가 있으면 실행하지 않고 확인 불가로 표시할 수 있습니다. 이 결과는 현재 점검 프로세스 기준이며, 회사 실행기나 다른 worker의 환경변수까지 같다고 보장하지 않습니다. 실제 키, DB URI와 전체 설정 파일을 공유할 필요는 없습니다.
+
 ## 5. 실제 집계 계약
 
 실제 앱이 향후 같은 경로로 서명 요청을 보내되 `dryRun=false`를 명시하면 집계 컬렉션에 기록합니다.
