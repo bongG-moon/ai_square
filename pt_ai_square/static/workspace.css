@@ -221,6 +221,26 @@
 #square-app .sq-detail-top{flex-wrap:wrap;gap:15px}
 #square-app .sq-detail-top .sq-row-actions{flex-wrap:wrap}
 #square-app .sq-detail-top .sq-secondary{font-size:12px;padding:10px 12px}
+#square-app .sq-modal-head-actions{display:flex;align-items:center;gap:10px;flex:none}
+#square-app .sq-modal-head-actions .sq-tool-share{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:8px 13px;
+ background:#edf2ff;color:#3e5fae;border:1px solid #dce5fa;border-radius:11px;
+ font-size:13px;font-weight:600;white-space:nowrap;
+}
+#square-app .sq-modal-head-actions .sq-tool-share:not(:disabled):hover{background:#e3ebff}
+#square-app .sq-tool-share svg{width:16px;height:16px;flex:none}
+#square-app .sq-tool-share-manual{display:grid;gap:6px;margin-bottom:16px;color:var(--sq-text);font-size:13px}
+#square-app .sq-tool-share-manual input{
+ width:100%;min-width:0;min-height:40px;padding:8px 11px;border:1px solid #dce5fa;
+ border-radius:10px;color:var(--sq-text);background:#f5f7ff;font:inherit;user-select:text;
+}
+@media(max-width:560px){
+ #square-app .sq-modal-head:has(.sq-tool-share){gap:10px}
+ #square-app .sq-modal-head:has(.sq-tool-share)>div:first-child{min-width:0;overflow-wrap:anywhere}
+ #square-app .sq-modal-head-actions{gap:5px}
+ #square-app .sq-modal-head-actions .sq-tool-share{padding-inline:9px}
+}
+@media(pointer:coarse){#square-app .sq-modal-head-actions .sq-tool-share{min-height:44px}}
 @keyframes ws-enter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 @keyframes ws-picker-in{from{opacity:0;transform:translateY(-4px) scale(.985)}to{opacity:1;transform:none}}
 @media(max-width:1150px){#square-app .sq-session,#square-app [data-action=fullscreen]{display:none}#square-app .sq-header-inner{gap:10px}#square-app .sq-header nav button{padding:8px;font-size:12px}#square-app .sq-header .sq-brand{font-size:15px}#square-app .ws-idea-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

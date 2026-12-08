@@ -1,3 +1,89 @@
+function toolShareUrl(id, pageUrl = location.href) {
+ if (!Number.isSafeInteger(id) || id < 1) return '';
+ try {
+  const url = new URL(pageUrl);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('tool', String(id));
+  return url.href;
+ } catch {
+  return '';
+ }
+}
+
+async function copyToolShareLink(trigger) {
+ const id = Number(trigger.dataset.id);
+ const dialog = $('#sq-dialog');
+ const view = runtime.detailLoadToken;
+ const user = server.user.id;
+ const current = () => trigger.isConnected && dialog?.open && activeDetailView === id &&
+  runtime.detailId === id && runtime.detailLoadToken === view && server.user.id === user;
+ if (!current()) return;
+ const url = toolShareUrl(id);
+ if (!url) return;
+
+ const finish = () => {
+  $('#sq-tool-share-url')?.closest('.sq-tool-share-manual')?.remove();
+  announce('링크를 복사했습니다.');
+ };
+ try {
+  if (navigator.clipboard?.writeText) {
+   await navigator.clipboard.writeText(url);
+   if (current()) finish();
+   return;
+  }
+ } catch {
+  // Use a selectable field in the open dialog if browser clipboard access fails.
+ }
+ if (!current()) return;
+
+ let field = $('#sq-tool-share-url');
+ if (!field) {
+  $('#sq-dialog-body').insertAdjacentHTML('afterbegin', `
+   <label class="sq-tool-share-manual">
+    <span>공유 링크</span>
+    <input id="sq-tool-share-url" type="text" readonly spellcheck="false" value="${esc(url)}">
+   </label>`);
+  field = $('#sq-tool-share-url');
+ }
+ field.focus();
+ field.select();
+ try {
+  if (document.execCommand?.('copy') === true) {
+   finish();
+   return;
+  }
+ } catch {
+  // The selected link remains available for manual copying.
+ }
+ announce('선택한 주소를 Ctrl+C 또는 복사 메뉴로 복사하세요.');
+}
+
+actions['copy-tool-link'] = copyToolShareLink;
+
+const toolShareOriginalModal = openModal;
+openModal = function (...args) {
+ $('#sq-tool-share')?.remove();
+ return toolShareOriginalModal(...args);
+};
+
+const toolShareOriginalDetail = detail;
+detail = async function (id, tab = 'intro') {
+ const user = server.user.id;
+ const result = await toolShareOriginalDetail(id, tab);
+ const toolId = Number(id);
+ if (result === false || server.user.id !== user || !$('#sq-dialog')?.open ||
+     activeDetailView !== toolId || runtime.detailId !== toolId || runtime.detailTab !== tab) return result;
+ const controls = $('#sq-dialog .sq-modal-head-actions');
+ if (controls && !$('#sq-tool-share')) {
+  controls.insertAdjacentHTML('afterbegin', button('copy-tool-link', icon('copy') + '<span>링크 복사</span>',
+   'sq-secondary sq-tool-share', `id="sq-tool-share" type="button" data-id="${toolId}"`));
+  mountIcons();
+ }
+ return result;
+};
+
 // Store links use the normal authenticated detail flow after the initial bootstrap.
 function initialToolLink(search){
  const params=new URLSearchParams(search),ids=params.getAll('tool'),tabs=params.getAll('tab');
