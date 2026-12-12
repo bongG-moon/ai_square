@@ -14,6 +14,7 @@ async function requestAPI(url,method='GET',body,options={}){
  const controller=options.timeoutMs?new AbortController():null;
  const timer=controller?setTimeout(()=>controller.abort(),options.timeoutMs):null;
  try{const headers={'X-CSRF-Token':server.csrf};if(body&&!(body instanceof FormData))headers['Content-Type']='application/json';
+ if(url==='/api/bootstrap' && options.cardsOnly)headers['X-Square-View']='cards';
  let response;
  try{response=await fetch(url,{method,credentials:'same-origin',headers,body:body instanceof FormData?body:body?JSON.stringify(body):undefined,...(controller?{signal:controller.signal}:{})});}
  catch(cause){if(!['TypeError','AbortError'].includes(cause?.name))throw cause;const error=Error('서버 응답을 받지 못했습니다. 연결 상태를 확인해 주세요.');error.code='NETWORK_ERROR';error.uncertain=true;throw error;}
@@ -28,18 +29,26 @@ async function requestAPI(url,method='GET',body,options={}){
 async function refresh(){
  const token=runtime.refreshToken=(runtime.refreshToken||0)+1;let data;
  const notificationToken=runtime.notificationGeneration=(runtime.notificationGeneration||0)+1;
- try{data=await requestAPI('/api/bootstrap');}catch(error){if(token!==runtime.refreshToken)return false;throw error;}
+ const needDetails=()=>['manage','admin'].includes(state.route)||$('#sq-dialog')?.open;
+ try{
+  data=await requestAPI('/api/bootstrap','GET',undefined,{cardsOnly:!needDetails()});
+  // The user may open a dialog or the management list while the cards load.
+  if(data.cardsOnly && token===runtime.refreshToken && needDetails())data=await requestAPI('/api/bootstrap');
+ }catch(error){if(token!==runtime.refreshToken)return false;throw error;}
  // Every caller shares this generation; a slower earlier request cannot overwrite newer data.
  if(token!==runtime.refreshToken)return false;
  // A later inbox read or a confirmed read-mark is authoritative for the badge.
  if(notificationToken!==runtime.notificationGeneration)data={...data,unread:server.unread};
- Object.assign(server,data);items.splice(0,items.length,...data.items.map(x=>({...x,likes:x.likes-(x.liked?1:0)})));state.liked=new Set(data.items.filter(x=>x.liked).map(x=>x.id));
+ Object.assign(server,{cardsOnly:false},data);items.splice(0,items.length,...data.items.map(x=>({...x,likes:x.likes-(x.liked?1:0)})));state.liked=new Set(data.items.filter(x=>x.liked).map(x=>x.id));
  if($('#sq-server-error'))$('#sq-server-error').hidden=true;
  organizations.splice(0,organizations.length,...data.organizations);requests.splice(0,requests.length,...data.requests);Object.assign(policy,data.policy);audit.splice(0,audit.length,...data.audit);
  // renderProfile updates identity changes; keep an unchanged photo node alive.
  if(!$('#sq-session .sq-profile-name'))$('#sq-session').textContent=data.user.name+' · '+data.user.org;
  $('.sq-demo').textContent=data.dataMode==='dummy'?'샘플 데이터 · 조회 전용':data.authMode==='mock'?'SSO 미사용':'SSO 사용';
- $('[data-action=logout]').hidden=data.authMode==='mock';render();return true;
+ $('[data-action=logout]').hidden=data.authMode==='mock';render();
+ // A download refresh replaces item objects but leaves the open dialog intact.
+ if(typeof syncToolSubscription==='function')syncToolSubscription();
+ return true;
 }
 async function mutate(url,method,body,after){
  await requestAPI(url,method,body);
@@ -52,7 +61,9 @@ async function downloadVersion(id,n){
  const v=x.versions.find(v=>v.n===n);if(v?.deleted||v?.withdrawn)throw Error('배포가 중단된 버전입니다.');if(v?.commands&&Object.values(v.commands).some(Boolean)){openModal(`v${n} 명령어 설치`,x.name,commandScopePanel(x,v));return;}if(!v?.filename){if(v?.url)openModal(`v${n} 연결 안내`,x.name,`<div class="sq-callout"><a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(v.url)}</a></div><p class="sq-note">이 버전에 저장된 연결 주소입니다. 원격 서버 프로그램의 버전을 되돌리는 기능은 아닙니다.</p>`);else detail(id,'connect');return;}
  // HEAD checks access without counting an event; browser streams the GET to disk.
  const check=await fetch(`/download/${id}/${n}`,{method:'HEAD'});if(!check.ok)throw Error('파일을 받을 수 없습니다. 권한 또는 배포 상태를 확인해 주세요.');
- const a=document.createElement('a');a.href=`/download/${id}/${n}`;a.download=v.filename;document.body.append(a);a.click();a.remove();setTimeout(()=>refresh().catch(showError),1500);
+ const a=document.createElement('a');a.href=`/download/${id}/${n}`;a.download=v.filename;document.body.append(a);a.click();a.remove();
+ const user=server.user.id;
+ setTimeout(()=>{if(server.user.id===user)refresh().catch(showError);},1500);
 }
 function setLikeBusy(id,busy){$$(`[data-action="like"][data-id="${id}"]`).forEach(control=>{control.disabled=busy;if(busy)control.setAttribute('aria-busy','true');else control.removeAttribute('aria-busy');});}
 function applyLikeResult(id,liked,count){

@@ -6,7 +6,7 @@ from .tool_access import can_read
 
 
 class CatalogSnapshot:
-    def __init__(self, tools, viewer, taxonomy):
+    def __init__(self, tools, viewer, taxonomy, *, cards_only=False):
         database = db()
         self.tools = {tool['_id']: tool for tool in tools}
         self.taxonomy = {row['_id']: row for row in taxonomy}
@@ -33,7 +33,7 @@ class CatalogSnapshot:
         self.feedback = defaultdict(list)
         names = {tool['owner'] for tool in tools}
         names.update(row['user'] for row in self.access_rows if row['tool'] in managed)
-        if self.readable:
+        if self.readable and not cards_only:
             for row in database.feedback.find({'tool': {'$in': list(self.readable)}}).sort('created', -1):
                 self.feedback[row['tool']].append(row)
                 names.add(row['user'])

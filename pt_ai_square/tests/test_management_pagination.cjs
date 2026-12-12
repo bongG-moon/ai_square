@@ -43,6 +43,17 @@ test('eleven admin tools render ten then one, preserving every tool action and t
  assert.equal(h.c.work.toolsPage,2);assert.equal(h.c.state.page,4);
 });
 
+test('admin summary leaves registration to the header and separates trash from daily actions',()=>{
+ const h=setup([tool(1,{name:'문서 "모음"',ownerId:'admin'})]),html=h.render();
+ assert.doesNotMatch(html,/data-action="register"/);
+ assert.match(html,/data-action="recommendation-settings".*<details class="ws-row-more"[^>]*><summary aria-label="문서 &quot;모음&quot; 추가 작업".*data-action="delete-tool".*휴지통으로 이동.*<\/details>/);
+ h.c.state.route='manage';
+ const owner=h.render();
+ assert.match(owner,/data-action="register"/);
+ assert.match(owner,/data-action="delete-tool"/);
+ assert.doesNotMatch(owner,/ws-row-more/);
+});
+
 test('rerenders retain a valid admin page and shrinking refreshed data clamps to the last page',()=>{
  const h=setup();h.c.work.toolsPage=2;
  assert.deepEqual(rowIds(h.render()),[11]);

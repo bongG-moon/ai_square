@@ -67,7 +67,8 @@ def _public(row):
     return dict(id=row['_id'], startDate=row['startDate'], endDate=row['endDate'],
                 slot=row['slot'], title=row['title'], purpose=row['purpose'],
                 status=row['status'], owner=row['owner'], revision=row['revision'],
-                created=row['created'], updated=row['updated'], reason=row.get('reason', ''),
+                created=row['created'], updated=row['updated'],
+                **({'reason': row.get('reason', '')} if admin or mine else {}),
                 canCancel=row['status'] in ACTIVE and (admin or mine),
                 canReject=admin and row['status'] == 'pending',
                 canApprove=admin and row['status'] == 'pending' and row['startDate'] >= today().isoformat())

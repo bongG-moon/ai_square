@@ -1,7 +1,7 @@
 """Build a declared ZIP from a dedicated distribution directory. No code execution."""
 import argparse
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 from package_contract import read_package
 from installation_names import name_report
 
@@ -26,13 +26,26 @@ def prepare(source,output):
         if p.is_symlink() or p.resolve()!=p.absolute(): raise ValueError(f'링크는 포함할 수 없습니다: {rel}')
         if any(part in {'.git','.venv','venv','node_modules','__pycache__'} for part in rel.parts) or p.name=='.env' or p.name.startswith('.env.'):
             raise ValueError(f'공유 준비 폴더에서 제외하세요: {rel}')
+    files=[p for p in files if p.is_file()]
+    if len(files)>2000 or sum(p.stat().st_size for p in files)>256*1024*1024:
+        raise ValueError('파일 2,000개 또는 압축 해제 크기 256 MiB를 초과했습니다. 배포 파일을 나누어 주세요.')
     output.parent.mkdir(parents=True,exist_ok=True)
     created=False
     try:
-        with ZipFile(output,'x',ZIP_DEFLATED) as z:
+        with output.open('x+b') as handle:
             created=True
-            for p in files:
-                if p.is_file():z.write(p,p.relative_to(source).as_posix())
+            stored=set()
+            for _ in range(2):
+                handle.seek(0)
+                handle.truncate()
+                with ZipFile(handle,'w',ZIP_DEFLATED) as z:
+                    for p in files:
+                        name=p.relative_to(source).as_posix()
+                        z.write(p,name,compress_type=ZIP_STORED if name in stored else None)
+                    stored={e.filename for e in z.infolist() if e.file_size>max(1,e.compress_size)*200}
+                if not stored: break
+            if stored or handle.tell()>128*1024*1024:
+                raise ValueError('ZIP이 128 MiB 또는 압축률 200배를 넘습니다. 배포 파일을 나누어 주세요.')
         with ZipFile(output) as z:
             package=read_package(z)
             if package is None: raise ValueError('준비 폴더 최상위에 ai-square.json이 필요합니다.')

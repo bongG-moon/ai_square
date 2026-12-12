@@ -15,7 +15,7 @@ function toolInstallationIdentity(item){
 function installedSkillNameHTML(item){
  const identity=toolInstallationIdentity(item);
  if(!identity)return '';
- return `<p id="sq-installed-skill-name" class="sq-installed-skill-name"><span>${esc(identity.label)}</span><code>${esc(identity.name)}</code></p>`;
+ return `<p id="sq-installed-skill-name" class="sq-installed-skill-name"><span>${esc(identity.label)}</span><code>${esc(identity.name)}</code><button type="button" class="sq-copy-name" data-action="copy-installation-name" aria-label="${esc(identity.label)} 복사">복사</button></p>`;
 }
 
 const installationIdentityOriginalCard=card;

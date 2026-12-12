@@ -20,12 +20,13 @@ from .install_profiles import normalize_install_profile
 from . import department_access
 from .tool_access import can_read
 from .catalog_snapshot import CatalogSnapshot
+from .storage import release_followers
 from .package_identity import fixed_package_id, identity_fields, valid_package_id
 from .publication_urls import publication_url
 from . import taxonomy_delete
 from . import organization_mapping
 from . import recommendations
-from .installation_identity import active_identity, SCHEMA_VERSION as IDENTITY_SCHEMA_VERSION
+from .installation_identity import active_identity, installation_hint, SCHEMA_VERSION as IDENTITY_SCHEMA_VERSION
 
 api = Blueprint('api', __name__)
 TYPE_ALIASES={'MCP':'MCP/Tool','Tool':'MCP/Tool','Skill':'Skill','플러그인':'플러그인/하네스','하네스':'플러그인/하네스'}
@@ -153,7 +154,7 @@ def cleanup_late_tool_write(tid):
     return post_commit.followup_pending('deleted-tool-write',permanent_delete.cleanup_if_deleted,'tool',tid)
 
 def followers(t):
-    return [x['user'] for x in db().subscriptions.find({'tool': t['_id'], 'enabled': True}) if allowed(t, x['user'])]
+    return release_followers(t)
 
 def name_of(uid, snapshot=None):
     if snapshot is not None: return snapshot.name_of(uid)
@@ -162,23 +163,23 @@ def name_of(uid, snapshot=None):
 def feedback_row(c, snapshot=None):
     return dict(id=c['_id'],tool=c['tool'],user=c['user'],author=name_of(c['user'],snapshot),kind=c['kind'],text=c['body'],status=c.get('status','접수'),created=c['created'],revision=c.get('revision',0),replies=[dict(r,author=name_of(r['user'],snapshot)) for r in c.get('replies',[])])
 
-def serialize(t, stats, now, registrants=None, snapshot=None):
+def serialize(t, stats, now, registrants=None, snapshot=None, *, cards_only=False):
     data = resolved(t,snapshot)
     access = snapshot.access.get(t['_id']) if snapshot is not None else db().access.find_one({'tool':t['_id'],'user':g.user['id']})
     can_read = t['_id'] in snapshot.readable if snapshot is not None else allowed(t)
     # Public card fields are deliberate. All other content is withheld server-side.
-    if not can_read: data = {k:data[k] for k in ['name','desc','org','orgId','category','categoryId','platform','type','workTags','approval','visibility','audience','owner']}
+    if cards_only or not can_read: data = {k:data.get(k) for k in ['name','desc','org','orgId','category','categoryId','platform','type','workTags','approval','visibility','audience','owner']}
     data.update(guide=data.get('guide',''),environment=data.get('environment',''),changes=data.get('changes',''))
     installation_identity = active_identity(t, readable=can_read)
     data.update(installationIdentity=installation_identity,
                 installedSkillName=installation_identity['name'] if installation_identity and installation_identity['kind'] == 'skill' else '')
     versions = []
-    identity_tool = {'packageId': fixed_package_id(t)} if can_read else None
-    if can_read:
+    identity_tool = {'packageId': fixed_package_id(t)} if can_read and not cards_only else None
+    if can_read and not cards_only:
         for v in reversed(t.get('versions', [])):
             versions.append(dict(n=v['n'],age=int((now-v['created'])/86400),size=round(v['size']/1048576,3),bytes=v['size'],refs=0,note=v['note'],deleted=v.get('deleted',False),withdrawn=v.get('withdrawn',False),sha256=v['sha'],filename=v['name'],created=v['created'],url=v['url'] if not v.get('deleted') and not v.get('withdrawn') else '',package=v.get('package'),packageWarning=v.get('packageWarning',''),installProfile=v.get('data',{}).get('installProfile') if not v.get('deleted') and not v.get('withdrawn') else None,workflow=v.get('data',{}).get('workflow') if not v.get('deleted') and not v.get('withdrawn') else None,commands=v.get('commands',{}) if not v.get('deleted') and not v.get('withdrawn') else {},deploymentUrl=f'/api/tools/{t["_id"]}/releases/{v["n"]}/deployment' if v.get('package') and not v.get('deleted') and not v.get('withdrawn') else None,**identity_fields(identity_tool,v.get('package'))))
-    current = next((v for v in t.get('versions',[]) if v['n']==t['active']), None)
-    if can_read:
+    current = None if cards_only else next((v for v in t.get('versions',[]) if v['n']==t['active']), None)
+    if can_read and not cards_only:
         data.update(identity_fields(identity_tool,current.get('package') if current else None))
     subscription = snapshot.subscriptions.get(t['_id']) if snapshot is not None else db().subscriptions.find_one({'tool':t['_id'],'user':g.user['id']})
     if snapshot is not None:
@@ -205,19 +206,35 @@ def access_rows(snapshot=None):
 @api.get('/api/bootstrap')
 def bootstrap():
     now=time.time()
-    ts=list(db().tools.find({'$or':[{'deleted':{'$ne':True}}, {'owner':g.user['id']}] } if g.user['role']!='admin' else {}).sort('_id',1))
+    # Older clients keep the full response. The web catalog opens details through
+    # the authenticated single-tool endpoint before it uses any private fields.
+    cards = request.headers.get('X-Square-View') == 'cards'
+    fields = {field: 1 for field in (
+        'owner','created','active','fallback','revision','deleted','purge','paused',
+        'departmentGrants','recommendationBadge',
+        'data.name','data.desc','data.org','data.orgId','data.category','data.categoryId',
+        'data.platform','data.type','data.workTags','data.approval','data.visibility',
+        'data.audience','data.owner','versions.n','versions.deleted','versions.withdrawn',
+        'versions.name','versions.sha','versions.path','versions.package.entryPoint',
+        'versions.installationIdentity','versions.installationIdentitySchema',
+        'versions.data.installProfile.kind','versions.data.installProfile.slug',
+        'versions.data.installProfile.host'
+    )} if cards else None
+    ts=list(db().tools.find({'$or':[{'deleted':{'$ne':True}}, {'owner':g.user['id']}] } if g.user['role']!='admin' else {},fields).sort('_id',1))
     stats=activity.statistics([t['_id'] for t in ts],g.user['id'],now)
     taxonomy_rows=list(db().taxonomy.find({'deleted': {'$ne': True}}).sort([('order',1),('name',1)]))
-    snapshot=CatalogSnapshot(ts,g.user,taxonomy_rows)
+    snapshot=CatalogSnapshot(ts,g.user,taxonomy_rows,cards_only=cards)
     taxonomy=[dict(id=r['_id'],name=r['name'],kind=r['kind'],enabled=r['enabled'],order=r.get('order',0),owner=r.get('owner',''),deletionPending=(r.get('deletion') or {}).get('state')=='pending') for r in taxonomy_rows]
     retention=db().settings.find_one({'_id':'retention'})
     retention={key:retention[key] for key in ('keep','days')}
-    return jsonify(items=[serialize(t,stats[t['_id']],now,snapshot=snapshot) for t in ts],user={k:v for k,v in g.user.items() if k!='enabled'},csrf=session['csrf'],authMode=current_app.config['AUTH_MODE'],organizations=[x for x in taxonomy if x['kind']=='organization'],categories=[x for x in taxonomy if x['kind']=='category'],requests=access_rows(snapshot),policy=retention,rankAsOf=now,activityBackend='mongodb',unread=db().notifications.count_documents({'user':g.user['id'],'read':False}),audit=[r['action'] for r in db().audit.find().sort('created',-1).limit(30)] if g.user['role']=='admin' else [],storage=dict(storage_snapshot(),pending=sum(1 for t in ts for v in t.get('versions',[]) if v.get('deleted') and v.get('path'))) if g.user['role']=='admin' else None)
+    return jsonify(items=[serialize(t,stats[t['_id']],now,snapshot=snapshot,cards_only=cards) for t in ts],cardsOnly=cards,user={k:v for k,v in g.user.items() if k!='enabled'},csrf=session['csrf'],authMode=current_app.config['AUTH_MODE'],organizations=[x for x in taxonomy if x['kind']=='organization'],categories=[x for x in taxonomy if x['kind']=='category'],requests=access_rows(snapshot),policy=retention,rankAsOf=now,activityBackend='mongodb',unread=db().notifications.count_documents({'user':g.user['id'],'read':False}),audit=[r['action'] for r in db().audit.find().sort('created',-1).limit(30)] if g.user['role']=='admin' else [],storage=dict(storage_snapshot(),pending=sum(1 for t in ts for v in t.get('versions',[]) if v.get('deleted') and v.get('path'))) if g.user['role']=='admin' else None)
 
 @api.get('/api/tools/<int:tid>')
 def details(tid):
     t=tool(tid);usable(t)
     item=serialize(t,activity.statistics([tid],g.user['id'],time.time())[tid],time.time())
+    if item['access'] == 'approved':
+        item['installationHint'] = installation_hint(t, item)
     # This is only a UI hint for the current personal KEY. The actual publish
     # operation repeats authentication, ownership, revision and lifecycle checks.
     # A web administrator may manage other tools, but a KEY can update only its
@@ -346,6 +363,54 @@ def publication_artifact(raw):
     return artifact
 
 
+def skill_install_preview(artifact):
+    """Read-only candidate for MCP installation. Never infer a command."""
+    import io
+    import stat
+    import zipfile
+    from .skill_metadata import MAX_SKILL_BYTES, declared_name
+
+    package = artifact.get('package')
+    if (artifact.get('ext') != '.zip' or artifact.get('packageWarning')
+            or artifact.get('size', 0) > 128 * 1024 * 1024
+            or package and (package.get('type') != 'Skill' or package.get('platform') != 'Claude'
+                            or package.get('entryPoint') != 'SKILL.md')):
+        return None
+    # stage_upload already checks links, encryption, traversal and compression.
+    # Installation requires the narrower MCP limits and Windows-safe paths.
+    reserved = {'con', 'prn', 'aux', 'nul', *(f'com{i}' for i in range(1, 10)), *(f'lpt{i}' for i in range(1, 10))}
+    try:
+        with zipfile.ZipFile(artifact_path(artifact['path'])) as archive:
+            entries = archive.infolist()
+            if len(entries) > 2000 or sum(entry.file_size for entry in entries) > 256 * 1024 * 1024:
+                return None
+            seen = set()
+            for entry in entries:
+                path = entry.filename.rstrip('/')
+                folded = path.casefold()
+                if (entry.orig_filename != entry.filename or folded in seen or len(path) > 240
+                        or '\\' in path or any(ord(c) < 32 for c in path)
+                        or any(not part or part.endswith((' ', '.')) or part.split('.')[0] in reserved
+                               for part in folded.split('/'))
+                        or not entry.is_dir() and stat.S_IFMT(entry.external_attr >> 16) not in {0, stat.S_IFREG}):
+                    return None
+                seen.add(folded)
+            if 'SKILL.md' not in archive.namelist() or archive.getinfo('SKILL.md').file_size > MAX_SKILL_BYTES:
+                return None
+            content = archive.read('SKILL.md')
+            name = declared_name(io.BytesIO(content))
+            if (not re.fullmatch('[a-z][a-z0-9-]{1,63}', name)
+                    or name in reserved or name in {'synced', 'anthropic-skills'}):
+                return None
+            text = content.decode('utf-8-sig')
+            header = re.match(r'\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)', text, re.S)
+            if header and text[header.end():].strip():
+                return {'name': name}
+    except (OSError, zipfile.BadZipFile, UnicodeError, RuntimeError):
+        pass
+    return None
+
+
 def publication_data(raw, artifact, t=None):
     raw=copy.deepcopy(raw)
     package=artifact.get('package')
@@ -354,7 +419,23 @@ def publication_data(raw, artifact, t=None):
         raw['workflow']=package.get('workflow')
         if any(raw.get(k)!=package[k] for k in ['platform','type']):
             raise BadRequest('프로그램·유형이 ZIP 배포 정보와 다릅니다. ai-square.json 또는 입력값을 맞춰 주세요.')
-    return metadata(raw,t['data'] if t else None)
+    data = metadata(raw,t['data'] if t else None)
+    # An explicit value (including null) belongs to this release. Only carry
+    # over a compatible declaration when the upload form did not send one.
+    if t and 'installProfile' not in raw:
+        previous = t['data'].get('installProfile') or {}
+        if previous.get('kind') == 'manual':
+            data['installProfile'] = normalize_install_profile(previous)
+        elif (previous.get('kind') == 'skill' and previous.get('host') == 'claude'
+                and previous.get('entrypoint') == 'SKILL.md'
+                and t['data'].get('type') == data['type'] == 'Skill'
+                and t['data'].get('platform') == data['platform'] == 'Claude'):
+            candidate = skill_install_preview(artifact)
+            if candidate:
+                identity = active_identity(t, readable=True)
+                if candidate['name'] == (identity['name'] if identity else previous.get('slug')):
+                    data['installProfile'] = normalize_install_profile(previous)
+    return data
 
 
 def publish_prepared(raw, artifact, tid=None, *, cleanup_on_failure=True, draft_id=None, new_tool_id=None):
@@ -432,6 +513,7 @@ def inspect_package():
     try:
         package=artifact.get('package')
         return jsonify(recognized=bool(package),package=package,
+                       skillInstallPreview=skill_install_preview(artifact),
                        metadata=registration_fields(package) if package else {},
                        sha256=artifact['sha'],bytes=artifact['size'],warning=artifact.get('packageWarning',''),
                        notice='배포 정보와 필수 파일을 확인했습니다. 코드 실행·설치 검증은 포함하지 않습니다.' if package else '배포 정보를 읽지 못했거나 포함하지 않은 파일입니다. 등록 항목과 설치 안내를 직접 입력하여 게시할 수 있습니다.')
@@ -1090,7 +1172,7 @@ def manifest(tid):
     t=tool(tid);usable(t);v=next(v for v in t['versions'] if v['n']==t['active'])
     if v.get('deleted') or v.get('withdrawn'):
         raise NotFound('현재 배포 가능한 버전이 없습니다.')
-    return jsonify(schemaVersion=1,toolId=tid,revision=t['revision'],release=t['active'],filename=v['name'],updatePaused=t.get('paused',False),downloadUrl=f'/download/{tid}/{t["active"]}' if v['path'] else None,url=v['url'],sha256=v['sha'],bytes=v['size'],package=v.get('package'),packageWarning=v.get('packageWarning',''),workflow=v.get('data',{}).get('workflow'),installProfile=v.get('data',{}).get('installProfile'),commands=v.get('commands',{}),deploymentUrl=f'/api/tools/{tid}/releases/{v["n"]}/deployment' if v.get('package') else None,managedInstall=False,notice='배포 원본은 그대로 보관합니다. PC 자동 설치·파일 교체는 수행하지 않습니다.',**release_installation_fields(t,v),**identity_fields(t,v.get('package')))
+    return jsonify(schemaVersion=1,toolId=tid,revision=t['revision'],release=t['active'],type=t['data'].get('type'),platform=t['data'].get('platform'),filename=v['name'],updatePaused=t.get('paused',False),downloadUrl=f'/download/{tid}/{t["active"]}' if v['path'] else None,url=v['url'],sha256=v['sha'],bytes=v['size'],package=v.get('package'),packageWarning=v.get('packageWarning',''),workflow=v.get('data',{}).get('workflow'),installProfile=v.get('data',{}).get('installProfile'),commands=v.get('commands',{}),deploymentUrl=f'/api/tools/{tid}/releases/{v["n"]}/deployment' if v.get('package') else None,managedInstall=False,notice='배포 원본은 그대로 보관합니다. PC 자동 설치·파일 교체는 수행하지 않습니다.',**release_installation_fields(t,v),**identity_fields(t,v.get('package')))
 
 @api.get('/api/tools/<int:tid>/releases/<int:n>/deployment')
 def deployment_info(tid,n):

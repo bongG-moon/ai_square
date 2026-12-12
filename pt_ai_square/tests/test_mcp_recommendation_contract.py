@@ -39,6 +39,19 @@ def test_search_preserves_badges_peer_metadata_server_order_and_explicit_sort(so
     assert parse_qs(parsed.query)['q'] == ['회의에서 나온 할 일 정리']
 
 
+@pytest.mark.parametrize('kind', ['', 'skill', 'Skill', '스킬', 'skills'])
+def test_skill_command_uses_one_internal_catalog_request_only(kind):
+    calls = []
+    runtime = Runtime.__new__(Runtime)
+    runtime.client = SimpleNamespace(json=lambda path: calls.append(path) or {'items': []})
+    assert runtime.search_items('/html-report', kind=kind, limit=3) == {'items': []}
+    assert len(calls) == 1
+    req = urlsplit(calls[0])
+    assert not req.netloc and req.path == '/api/catalog'
+    args = parse_qs(req.query)
+    assert (args['q'], args['type'], args['limit']) == (['/html-report'], ['Skill'], ['3'])
+
+
 def test_advertised_search_guidance_preserves_evidence_and_read_only_boundary(tmp_path):
     pytest.importorskip('mcp')
     from pt_square_mcp.server import make_server
@@ -46,12 +59,18 @@ def test_advertised_search_guidance_preserves_evidence_and_read_only_boundary(tm
     tool = next(tool for tool in asyncio.run(server.list_tools()) if tool.name == 'search_items')
     assert tool.annotations.readOnlyHint is True
     assert tool.inputSchema['properties']['sort']['default'] == 'recommended'
+    assert tool.inputSchema['properties']['limit']['default'] == 3
     assert 'recommendationBadge.active=true' in tool.description
     assert 'reason과 reviewedVersion' in tool.description
     assert '명시한 정렬은 유지' in tool.description
     assert '보안 인증이나 모든 버전의 품질 보증이 아닙니다' in tool.description
     assert '관련 없는 도구를 추천 배지만 보고 앞으로 옮기지 마세요' in server.instructions
     assert 'needs_review' in server.instructions
+    assert '현재 세션에 맞는 스킬' in server.instructions
+    assert '유사한 도구로 대체하지 마세요' in server.instructions
+    assert '공개 검색이나 외부 CLI 실행으로 전환하지 마세요' in server.instructions
+    assert '다운로드나 설치 없이' in server.instructions
+    assert 'query="/html-report"' in tool.description
     assert 'installationIdentity' in server.instructions
     assert '원본의 name, MCP 서버 키, 플러그인 식별자를 임의로 바꾸지 마세요' in server.instructions
     assert 'packageId, 파일명, 설치 폴더 이름을 실제 호출 이름으로 추측하지 마세요' in server.instructions

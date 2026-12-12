@@ -1,6 +1,23 @@
 // Keep the catalog organization choices on one line and put overflow in a
 // searchable popover outside the scrolling filter element.
 const orgFilterToolbar=$('.sq-toolbar'),orgFilterTabs=$('#sq-filter-tabs');
+const compactFilters=document.createElement('button');
+compactFilters.type='button';
+compactFilters.className='sq-compact-filters';
+compactFilters.setAttribute('aria-controls','sq-filter-tabs sq-types sq-category sq-sort');
+compactFilters.setAttribute('aria-expanded','false');
+orgFilterToolbar.append(compactFilters);
+function updateCompactFilters(){
+ const selected=[state.org!=='전체 조직'&&state.org,state.type!=='전체'&&state.type,
+                 state.category!=='모든 업무'&&state.category].filter(Boolean);
+ const expanded=orgFilterToolbar.classList.contains('filters-expanded');
+ compactFilters.textContent=(expanded?'필터 접기':'필터 열기')+(selected.length?'  /  '+selected.join(', '):'');
+ compactFilters.setAttribute('aria-expanded',String(expanded));
+}
+compactFilters.addEventListener('click',()=>{
+ orgFilterToolbar.classList.toggle('filters-expanded');
+ closeOrgMore();updateCompactFilters();scheduleOrgFilter();
+});
 const orgFilterGroup=document.createElement('div');
 orgFilterGroup.className='sq-org-filter-group';
 orgFilterTabs.before(orgFilterGroup);
@@ -86,6 +103,7 @@ function fitOrgFilter(){
  positionOrgMore();
 }
 function scheduleOrgFilter(){
+ updateCompactFilters();
  if(orgFilterFrame)cancelAnimationFrame(orgFilterFrame);
  orgFilterFrame=requestAnimationFrame(fitOrgFilter);
 }

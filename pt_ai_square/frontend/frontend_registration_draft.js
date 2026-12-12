@@ -36,10 +36,24 @@ function registrationData(d){
  return JSON.parse(JSON.stringify(data));
 }
 function registrationVisible(){return !!$('#sq-register-form')&&$('#sq-dialog')?.open!==false;}
+function registrationDraftAction(){
+ return registrationContext?.pending
+  ?button('registration-check-result','게시 결과 확인','sq-secondary','type="button"')
+  :button('registration-discard','작성 내용 지우기','sq-link','type="button"');
+}
+function syncRegistrationDraftNotice(){
+ const note=$('#sq-registration-save-note');if(!note)return;
+ const text=registrationDraftNotice();if(note.textContent!==text)note.textContent=text;
+ // Do not replace the form or disturb edits when an earlier request completes.
+ const actions=note.nextElementSibling,kind=registrationContext?.pending?'registration-check-result':'registration-discard';
+ if(actions&&actions.firstElementChild?.dataset.action!==kind)actions.innerHTML=registrationDraftAction();
+ if(actions?.firstElementChild)actions.firstElementChild.disabled=!!(runtime.registrationChecking||runtime.publishBusy);
+}
 function saveRegistrationDraft(){
  const c=registrationContext,d=runtime.draft;if(!c||!d||c.user!==registrationUser())return;
  const data=registrationData(d),pending=runtime.publishAttempt?(runtime.publishBusy||runtime.publishAttempt.uncertain?runtime.publishAttempt.id:null):c.pending;
  c.pending=pending||null;c.signature=pending?(runtime.publishAttempt?.signature||c.signature):null;
+ syncRegistrationDraftNotice();
  if(!d.file&&!pending&&JSON.stringify(data)===c.baseline&&!c.restored){registrationDrafts.delete(c.key);try{sessionStorage.removeItem(c.key);}catch{}return;}
  const identity=JSON.stringify([data,runtime.step,runtime.draftChangeSequence||0]);
  if(identity!==c.savedIdentity||d.file!==c.savedFile){c.revision=Math.max(Date.now(),(c.revision||0)+1);c.savedIdentity=identity;c.savedFile=d.file;}
@@ -47,10 +61,11 @@ function saveRegistrationDraft(){
  const stored={schema:1,user:c.user,target:c.target,savedAt:Date.now(),revision:c.revision,data,step:runtime.step,fileName:d.file?.name||c.fileName||'',pending:pending?{id:pending,signature:runtime.publishAttempt?.signature||c.signature,canCorrect:runtime.publishAttempt?.canCorrect===true}:null};
  try{sessionStorage.setItem(c.key,JSON.stringify(stored));removeLegacyRegistrationDraft(c.user,c.target);c.storageFailed=false;}
  catch{c.storageFailed=true;}
- const note=$('#sq-registration-save-note');if(note)note.textContent=registrationDraftNotice();
+ if(c.storageFailed)syncRegistrationDraftNotice();
 }
 function registrationDraftNotice(){
  const c=registrationContext;if(!c)return '';
+ if(c.pending&&(runtime.publishBusy||runtime.registrationChecking))return '게시 결과를 확인하고 있습니다. 작성 중인 내용은 그대로 보관됩니다.';
  if(c.pending)return '이전 게시 결과를 확인할 수 있습니다. 다시 게시하려면 같은 입력 내용과 파일을 사용해 주세요. 같은 요청 번호로 확인하고 재시도하므로 중복 등록되지 않습니다.';
  if(c.storageFailed)return '입력 내용과 파일은 이 화면에서 보관 중입니다. 브라우저 저장 공간을 사용할 수 없어 새로고침하면 사라질 수 있습니다.';
  if(c.restored&&c.fileName&&!runtime.draft?.file)return `입력 내용을 복원했습니다. 첨부파일은 다시 선택해 주세요: ${c.fileName}`;
@@ -85,7 +100,16 @@ function restoreRegistrationDraft(user,target){
 }
 captureDraft=function(){
  if(registrationRendering||!runtime.draft)return;
- registrationBase.captureDraft();saveRegistrationDraft();
+ registrationBase.captureDraft();
+ if(runtime.step===1){
+  // Disabled placeholders are omitted by FormData. Never resend a removed
+  // category from the previous draft if the user has not picked a new one.
+  const fields=$('#sq-register-form')?.elements;
+  for(const key of ['org','category'])if(fields?.[key]&&!fields[key].value){
+   runtime.draft[key]='';delete runtime.draft[key+'Id'];
+  }
+ }
+ saveRegistrationDraft();
 };
 register=function(id){
  const target=id?Number(id):null;
@@ -109,7 +133,7 @@ wizard=function(){
  try{registrationBase.wizard();}finally{registrationRendering=false;}
  const form=$('#sq-register-form');
  if(form&&registrationContext){
-  form.insertAdjacentHTML('afterbegin',`<div class="sq-callout" data-registration-draft><p id="sq-registration-save-note" role="status">${esc(registrationDraftNotice())}</p><div class="sq-actions">${registrationContext.pending?button('registration-check-result','게시 결과 확인','sq-secondary'):button('registration-discard','작성 내용 지우기','sq-link','type="button"')}</div></div>`);
+  form.insertAdjacentHTML('afterbegin',`<div class="sq-callout" data-registration-draft><p id="sq-registration-save-note" role="status">${esc(registrationDraftNotice())}</p><div class="sq-actions">${registrationDraftAction()}</div></div>`);
  }
  saveRegistrationDraft();
 };
@@ -130,10 +154,10 @@ actions['registration-discard']=()=>{
  },'내용 지우기');
 };
 actions['registration-check-result']=async()=>{
- const c=registrationContext;if(!c?.pending||runtime.registrationChecking)return;
+ const c=registrationContext;if(!c?.pending||runtime.registrationChecking||runtime.publishBusy)return;
  if(!registrationDraftMatchesUser())throw Error('로그인한 사용자가 바뀌었습니다. 도구 등록을 다시 열어 주세요.');
  const draft=runtime.draft,revision=registrationDraftRevision(),viewToken=runtime.detailLoadToken,requestId=c.pending;
- runtime.registrationChecking=true;
+ runtime.registrationChecking=true;syncRegistrationDraftNotice();
  try{
   const result=await requestAPI(`/api/publish-requests/${encodeURIComponent(requestId)}`,'GET',undefined,{timeoutMs:5000,redirectOnAuth:false});
   if(c.user!==registrationUser())return;
@@ -143,11 +167,19 @@ actions['registration-check-result']=async()=>{
   if(runtime.publishAttempt?.id===requestId)runtime.publishAttempt=null;
   settleRegistrationAttempt(c.user,c.target,requestId);
   if(ownsDraft){runtime.draft=null;runtime.newId=result.id;}
-  if(!ownsDraft||viewToken!==runtime.detailLoadToken||c.user!==registrationUser()){announce('게시가 완료되었습니다. 등록 관리에서 확인할 수 있습니다.');return;}
+  if(!ownsDraft||viewToken!==runtime.detailLoadToken&&!registrationVisible()||c.user!==registrationUser()){announce('게시가 완료되었습니다. 등록 관리에서 확인할 수 있습니다.');return;}
   openModal('게시를 완료했습니다.','게시 결과 확인',`<div class="sq-callout">도구 ID ${result.id}의 게시 결과를 확인했습니다. 임시 작성 내용은 정리했습니다.</div>${button('published-detail','게시한 도구 보기','sq-primary')}`);
  }finally{runtime.registrationChecking=false;saveRegistrationDraft();}
 };
-for(const eventName of ['input','change'])root.addEventListener(eventName,event=>{if(event.target.closest?.('#sq-register-form')){runtime.draftChangeSequence=(runtime.draftChangeSequence||0)+1;if(event.target.type!=='file')captureDraft();}});
+for(const eventName of ['input','change'])root.addEventListener(eventName,event=>{
+ const field=event.target;if(!field.closest?.('#sq-register-form')||!runtime.draft)return;
+ runtime.draftChangeSequence=(runtime.draftChangeSequence||0)+1;
+ if(field.name==='org'||field.name==='category'){
+  const rows=field.name==='org'?organizations:server.categories;
+  runtime.draft[field.name+'Id']=rows?.find(row=>row.name===field.value)?.id;
+ }
+ if(field.type!=='file')captureDraft();
+});
 $('#sq-dialog').addEventListener('cancel',()=>{if(registrationVisible())captureDraft();});
 $('#sq-dialog').addEventListener('close',()=>{if(!$('#sq-dialog').open&&$('#sq-register-form'))captureDraft();});
 window.addEventListener('beforeunload',event=>{

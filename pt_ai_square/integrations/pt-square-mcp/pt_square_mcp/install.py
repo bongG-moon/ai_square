@@ -3,15 +3,18 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
 import uuid
+import zipfile
 
 from .config import SquareError, atomic_json, read_json, no_links, scoped_path
-from .files import extract, sha256
-from .profiles import validate_profile
+from .files import extract, safe_entries, sha256
+from .profiles import relative, validate_profile
 from .client import installation_download_directory, installation_fields
+from ._vendor.package_contract import read_package
 from . import transactions
 
 
@@ -41,6 +44,76 @@ def check_directory_identity(path, expected):
 
 def replace_args(args, scope_dir, install_dir, entrypoint):
     return [s.replace('{scopeDir}',str(scope_dir)).replace('{installDir}',str(install_dir)).replace('{entrypoint}',str(entrypoint)) for s in args]
+
+
+def installation_profile(manifest):
+    """Keep the original manifest unchanged for download and approval checks."""
+    if manifest.get('installProfile') is not None:
+        return validate_profile(manifest['installProfile'])
+    package = manifest.get('package')
+    if (not manifest.get('downloadUrl') or manifest.get('packageWarning')
+            or Path(str(manifest.get('filename'))).suffix.lower() != '.zip'):
+        return None
+    if package is not None and (not isinstance(package, dict) or package.get('entryPoint') != 'SKILL.md'
+                                or package.get('type') != 'Skill' or package.get('platform') != 'Claude'
+                                or 'installProfile' in package):
+        return None
+    # Earlier manifests only exposed platform and type inside the package.
+    if (manifest.get('type', (package or {}).get('type')) != 'Skill'
+            or manifest.get('platform', (package or {}).get('platform')) != 'Claude'):
+        return None
+    name = installation_fields(manifest)['installedSkillName']
+    if not re.fullmatch('[a-z][a-z0-9-]{1,63}', name) or name in {'synced', 'anthropic-skills'}:
+        return None
+    try:
+        relative(name)
+    except SquareError:
+        return None
+    return validate_profile(dict(schemaVersion=1, kind='skill', host='claude', slug=name,
+                                 scopes=['project', 'user'], entrypoint='SKILL.md'))
+
+
+def check_inferred_skill(artifact, manifest, profile):
+    """Require a canonical root file and the exact declared name before writing."""
+    error = 'ZIP 최상위 SKILL.md와 배포 정보를 확인할 수 없습니다. 파일을 내려받아 설치 안내를 확인하세요.'
+    try:
+        with zipfile.ZipFile(artifact) as archive:
+            entries = safe_entries(archive)
+            entry = next((e for e in entries if e.filename == 'SKILL.md'), None)
+            if not entry or entry.is_dir() or not 0 < entry.file_size <= 128 * 1024:
+                raise SquareError(error)
+            package = read_package(archive)
+            if (package is None and manifest.get('package') is not None
+                    or package and (package['type'] != 'Skill' or package['platform'] != 'Claude'
+                                    or package['entryPoint'] != 'SKILL.md')):
+                raise SquareError(error)
+            text = archive.read(entry).decode('utf-8-sig')
+    except SquareError:
+        raise
+    except (zipfile.BadZipFile, ValueError, RuntimeError, RecursionError):
+        raise SquareError(error) from None
+    header = re.match(r'\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)', text, re.S)
+    names = re.findall(r'^name[ \t]*:[ \t]*(.*?)[ \t]*\r?$', header.group(1), re.M) if header else []
+    slug = profile['slug']
+    if (len(names) != 1 or names[0] not in (slug, f'"{slug}"', f"'{slug}'")
+            or not text[header.end():].strip()):
+        raise SquareError('SKILL.md의 이름 또는 본문이 설치 준비안과 맞지 않습니다. 설치하지 않았습니다.')
+
+
+def check_update_path(record, target, config_file, kind):
+    """A plan or record from an older client may point at a different slug."""
+    if not record:
+        return
+    if (record.get('target') != str(target)
+            or record.get('configFile') != (str(config_file) if config_file else None)
+            or kind == 'mcp' and record.get('serverName') != 'pt-square-' + target.name
+            or kind == 'installer' and record.get('status') in {'installed', 'configured'}):
+        raise SquareError('새 버전의 설치 위치나 유형이 기존 버전과 다릅니다. 기존 파일과 설정은 유지했습니다. '
+                          '등록자에게 기존 설치 폴더명과 유형을 유지한 버전을 요청하세요.')
+    if not target.is_dir():
+        raise SquareError('기존 설치 폴더가 없습니다. 이전 버전 파일을 확인한 뒤 업데이트하세요.')
+    if record.get('scopeIdentity') is not None:
+        check_directory_identity(record['scopeDir'], record['scopeIdentity'])
 
 
 class Installer:
@@ -77,7 +150,7 @@ class Installer:
             raise SquareError('프로젝트 설치에는 허용된 프로젝트 폴더를 지정하세요.')
         scope_identity = directory_identity(scope_dir)
         manifest = self.client.manifest(tool_id)
-        profile = validate_profile(manifest.get('installProfile'))
+        profile = installation_profile(manifest)
         if not profile or profile['kind'] == 'manual' or profile['host'] != 'claude' and profile['kind'] in {'skill','mcp'}:
             return {'canInstall':False,'toolId':tool_id,'release':manifest['release'],
                     **installation_fields(manifest),
@@ -111,6 +184,7 @@ class Installer:
         config_file = no_links(scope_dir / ('.mcp.json' if scope == 'project' else '.claude.json')) if kind == 'mcp' else None
         install_id = self._identity(tool_id, profile['host'], scope, scope_dir)
         record = self.records().get(install_id)
+        check_update_path(record, destination, config_file, kind)
         if destination.exists() and (not record or record.get('target') != str(destination)):
             raise SquareError('같은 설치 위치를 다른 파일이 사용 중입니다. 기존 파일을 덮어쓰지 않습니다.')
         if record and destination.exists() and tree_digest(destination) != record.get('treeHash'):
@@ -121,6 +195,8 @@ class Installer:
         config_hash = sha256(config_file) if config_file and config_file.exists() else None
         server_name = 'pt-square-' + profile['slug']
         old_entry = existing_config.get('mcpServers',{}).get(server_name)
+        if config_file and record and old_entry is None:
+            raise SquareError('기존 MCP 연결 설정이 없습니다. 설정을 확인한 뒤 업데이트하세요.')
         if config_file and old_entry is not None and (not record or old_entry != record.get('configEntry')):
             raise SquareError('같은 이름의 MCP 설정이 이미 있습니다. 다른 설정을 덮어쓰지 않습니다.')
         plan = dict(id=uuid.uuid4().hex,origin=self.settings.url,created=time.time(),toolId=tool_id,manifest=manifest,
@@ -141,7 +217,11 @@ class Installer:
                     release=manifest['release'],scope=scope,scopeDir=str(scope_dir),destination=str(destination),
                     **installation_fields(manifest),
                     configurationFile=str(config_file) if config_file else None,command=plan.get('command'),arguments=plan.get('arguments'),
-                    requiresConfirmation=True,notice='이 경로·범위·실행 인자를 사용자에게 보여주고 확인한 뒤 install_item을 호출하세요. 의존성은 자동 설치하지 않습니다.',
+                    requiresConfirmation=True,notice=(
+                        'ZIP의 스킬 이름을 바탕으로 설치 폴더를 제안했습니다. 사용자에게 위치와 범위를 확인한 뒤 install_item을 호출하세요. '
+                        '파일을 받은 뒤 최상위 SKILL.md를 다시 확인하며 설치 명령은 실행하지 않습니다.'
+                        if manifest.get('installProfile') is None else
+                        '이 경로·범위·실행 인자를 사용자에게 보여주고 확인한 뒤 install_item을 호출하세요. 의존성은 자동 설치하지 않습니다.'),
                     installerScopeNotice='설치기가 선언한 범위를 따르는지는 설치기 구현에 달려 있습니다. 관리자 승격이나 범위를 강제로 바꾸지 않습니다.' if kind=='installer' else None)
 
     def install(self, plan_id, approval_digest, confirmed=False, *, project_roots=()):
@@ -161,6 +241,8 @@ class Installer:
         if digest(current) != digest(plan['manifest']):
             raise SquareError('버전 또는 설치 정보가 변경되었습니다. 다시 준비하고 확인하세요.')
         profile = validate_profile(plan['profile'])
+        if profile != installation_profile(current):
+            raise SquareError('설치 정보가 달라졌습니다. 다시 준비하고 확인하세요.')
         roots = [*self.settings.roots, *(no_links(root) for root in project_roots)]
         scope_dir = scoped_path(plan['scopeDir'],roots,existing=True) if plan['scope']=='project' else self.home
         if str(scope_dir)!=plan['scopeDir']:
@@ -177,6 +259,7 @@ class Installer:
         if (tree_digest(target) if target.exists() else None)!=plan['existingTreeHash']:
             raise SquareError('설치 대상 파일이 변경되었습니다. 다시 준비하세요.')
         config_file = no_links(plan['configFile']) if plan['configFile'] else None
+        check_update_path(previous, target, config_file, profile['kind'])
         if config_file and (sha256(config_file) if config_file.exists() else None)!=plan['configHash']:
             raise SquareError('MCP 설정이 변경되었습니다. 다른 작업을 보존하기 위해 중단했습니다.')
         # An installation on this PC may have been made by a different employee.
@@ -191,6 +274,8 @@ class Installer:
         account_binding = digest([self.settings.url, user_id])
         same_account = bool(previous and previous.get('accountBinding') == account_binding)
         artifact = self.client.download(current,installation_download_directory(self.settings,current),update=same_account)
+        if current.get('installProfile') is None:
+            check_inferred_skill(artifact, current, profile)
         staging = no_links(self.settings.state/'staging'/plan_id)
         staging.parent.mkdir(parents=True,exist_ok=True)
         if artifact.suffix.lower()=='.zip':
@@ -240,8 +325,6 @@ class Installer:
                                      scope=plan['scope'], scope_dir=scope_dir, slug=profile['slug'], target=target,
                                      old_source=backup_dir/'files', new_source=staging, before_record=previous, after_record=record,
                                      config_file=config_file, config_before=original_config, config_after=planned_config)
-        moved_old = False
-        committed_new = False
         committed_record = False
         written_config_hash = None
         try:
@@ -250,9 +333,7 @@ class Installer:
             no_links(target)
             if target.exists():
                 shutil.move(str(target),str(backup_dir/'files'))
-                moved_old = True
             shutil.move(str(staging),str(target))
-            committed_new = True
             result = {'installed':False,'toolId':plan['toolId'],'release':current['release'],'scope':plan['scope'],'destination':str(target),
                       **installation_fields(current)}
             if profile['kind']=='mcp':
@@ -277,6 +358,8 @@ class Installer:
                 result.update(status='ready-to-launch',installed=False)
             if tree_digest(target) != record['treeHash'] or written_config_hash != record['configHash']:
                 raise SquareError('설치 파일 또는 설정이 기록 전에 변경되었습니다.')
+            if profile['kind'] in {'skill', 'mcp'}:
+                self._rollback_files(record)
             records[plan['installId']] = record
             atomic_json(self.record_path,records)
             committed_record = True
@@ -333,21 +416,75 @@ class Installer:
         return {'status':'launched','installed':False,'processId':process.pid,
                 'notice':'설치기를 시작했습니다. 설치 완료를 보장하지 않습니다. 설치 창을 완료한 뒤 verify_install로 선언한 결과 파일을 확인하세요. 외부 설치기 변경은 자동 복구할 수 없습니다.'}
 
+    def _managed_files(self, record):
+        """Check only the recorded tool and its own configuration entry."""
+        scope = no_links(record['scopeDir'])
+        if record.get('scopeIdentity') is not None:
+            check_directory_identity(scope, record['scopeIdentity'])
+        target = no_links(record['target'])
+        configured = record['status'] == 'configured'
+        parent = scope/'.pt-ai-square'/'tools' if configured else scope/'.claude'/'skills'
+        if (record.get('origin') != self.settings.url or target.parent != parent
+                or record.get('scope') not in {'project', 'user'}
+                or record['scope'] == 'user' and scope != self.home):
+            raise SquareError('기록된 설치 위치가 현재 연결 또는 사용자 범위와 일치하지 않습니다.')
+        if not target.is_dir() or tree_digest(target) != record['treeHash']:
+            raise SquareError('설치 후 수정되거나 누락된 파일이 있습니다. 기존 파일을 확인하세요.')
+        if not configured:
+            return target, None, None
+        config_file = scope/('.mcp.json' if record['scope'] == 'project' else '.claude.json')
+        if (record.get('configFile') != str(config_file) or not no_links(config_file).is_file()
+                or record.get('serverName') != 'pt-square-' + target.name):
+            raise SquareError('기존 MCP 연결 설정을 찾을 수 없습니다.')
+        original = config_file.read_bytes() if config_file.stat().st_size <= 4 * 1024 * 1024 else None
+        try:
+            conf = json.loads(original) if original is not None else None
+        except (ValueError, RecursionError):
+            conf = None
+        entries = conf.get('mcpServers') if isinstance(conf, dict) else None
+        if (not isinstance(entries, dict) or not isinstance(record.get('configEntry'), dict)
+                or entries.get(record['serverName']) != record['configEntry']):
+            raise SquareError('이 도구의 MCP 설정이 바뀌었습니다. 기존 설정을 확인하세요.')
+        return target, config_file, original
+
+    def _rollback_files(self, record):
+        backup = no_links(record['backup'])
+        if backup.parent != no_links(self.settings.state/'backups'):
+            raise SquareError('설치 백업 경로를 확인하세요.')
+        files = no_links(backup/'files')
+        previous = record.get('previous')
+        if previous and (any(previous.get(k) != record.get(k) for k in ('target', 'configFile', 'serverName', 'status'))
+                         or not files.is_dir() or tree_digest(files) != previous.get('treeHash')):
+            raise SquareError('이전 버전 백업이 없거나 변경되었습니다. 현재 설치는 그대로 보존했습니다.')
+        return files
+
     def verify(self, installation_id):
         recovery = self.recover()
-        if any(row.get('toolId') == self.records().get(installation_id, {}).get('toolId') for row in recovery['blocked']):
-            return {'status':'recovery-required','installed':False,'recovery':recovery,
-                    'notice':'중단된 설치의 파일과 보관본을 먼저 확인해 주세요.'}
         records=self.records();record=records.get(installation_id)
         if not record:
             raise SquareError('설치 기록을 찾을 수 없습니다.')
+        if any(row.get('toolId') in {None, record['toolId']} for row in recovery['blocked']):
+            return {'status':'recovery-required','installed':False,'recovery':recovery,
+                    'notice':'중단된 설치의 파일과 보관본을 먼저 확인해 주세요.'}
+        if record['status'] in {'installed', 'configured'}:
+            try:
+                self._managed_files(record)
+            except (OSError, SquareError) as error:
+                return dict(status='repair-required', installed=False, rollbackAvailable=False, connectionVerified=False,
+                            notice=str(error) if isinstance(error, SquareError) else '설치 파일이나 설정을 읽을 수 없습니다.')
+            result = dict(status=record['status'], installed=True, rollbackAvailable=True, connectionVerified=False)
+            try:
+                self._rollback_files(record)
+            except (OSError, SquareError):
+                result.update(rollbackAvailable=False, notice='설치 파일은 확인했지만 이전 버전 백업을 확인할 수 없습니다.')
+            return result
         verification=record.get('verification')
-        if record['status']!='launched':
-            return {'status':record['status'],'installed':record['status'] in {'installed','configured','verified-file'},'connectionVerified':False}
+        if record['status'] not in {'launched', 'verified-file'}:
+            return {'status':record['status'],'installed':False,'connectionVerified':False}
         if not verification:
             return {'installed':False,'status':'launched','notice':'이 설치기는 자동 확인 경로를 선언하지 않았습니다. 실제 앱 실행 결과를 사용자가 확인해야 합니다.'}
         found=no_links(Path(record['scopeDir'])/verification['relativePath']).is_file()
-        if found:
+        if found and record['status'] != 'verified-file':
             record['status']='verified-file';atomic_json(self.record_path,records)
         return {'installed':found,'status':'verified-file' if found else 'launched','notice':'선언한 결과 파일의 존재 여부를 확인했습니다. 실제 기능 동작·보안 검증과는 다릅니다.'}
 
@@ -358,21 +495,9 @@ class Installer:
         records=self.records();record=records.get(installation_id)
         if not record or record['status'] not in {'installed','configured'}:
             raise SquareError('이 설치는 파일·설정 자동 복구 대상이 아닙니다.')
-        target=no_links(record['target']);backup=no_links(record['backup'])
-        if tree_digest(target)!=record['treeHash']:
-            raise SquareError('설치 후 수정된 파일이 있어 자동 복구하지 않았습니다.')
-        config_file=no_links(record['configFile']) if record.get('configFile') else None
-        conf=read_json(config_file) if config_file else None
-        if config_file and conf.get('mcpServers',{}).get(record['serverName'])!=record['configEntry']:
-            raise SquareError('해당 MCP 설정이 바뀌어 자동 복구하지 않았습니다.')
+        target, config_file, original_config = self._managed_files(record)
+        previous_files = self._rollback_files(record)
         previous=record.get('previous')
-        backup_root=no_links(self.settings.state/'backups')
-        if backup_root not in backup.parents:
-            raise SquareError('설치 백업 경로를 확인하세요.')
-        previous_files=no_links(backup/'files')
-        if previous and (not previous_files.is_dir() or tree_digest(previous_files)!=previous.get('treeHash')):
-            raise SquareError('이전 버전 백업이 없거나 변경되었습니다. 현재 설치는 그대로 보존했습니다.')
-        original_config=config_file.read_bytes() if config_file else None
         transaction_id=uuid.uuid4().hex
         displaced=no_links(target.with_name('.pt-square-rollback-'+transaction_id))
         planned_config = json.loads(original_config) if original_config is not None else None
@@ -385,25 +510,20 @@ class Installer:
                                    scope=record['scope'],scope_dir=no_links(record['scopeDir']),slug=target.name,target=target,
                                    old_source=displaced,new_source=previous_files,before_record=record,after_record=previous,
                                    config_file=config_file,config_before=original_config,config_after=planned_config)
-        old_returned=False
         written_hash=None
         # Keep the current installation intact under a temporary sibling name until
         # the previous files, config and state are all safely restored.
         target.rename(displaced)
         try:
             if previous:
-                shutil.move(str(previous_files),str(target));old_returned=True
+                shutil.move(str(previous_files),str(target))
                 records[installation_id]=previous
             else:
                 records.pop(installation_id,None)
             if config_file:
-                if previous and previous.get('configEntry'):
-                    conf['mcpServers'][record['serverName']]=previous['configEntry']
-                else:
-                    conf['mcpServers'].pop(record['serverName'],None)
                 if sha256(config_file) != hashlib.sha256(original_config).hexdigest():
                     raise SquareError('복구 중 연결 설정이 변경되었습니다. 사용자 설정은 덮어쓰지 않습니다.')
-                atomic_json(config_file,conf)
+                atomic_json(config_file,planned_config)
                 written_hash=hashlib.sha256(transactions.json_bytes(planned_config)).hexdigest()
             expected_tree = previous.get('treeHash') if previous else None
             if (tree_digest(target) if target.exists() else None) != expected_tree:

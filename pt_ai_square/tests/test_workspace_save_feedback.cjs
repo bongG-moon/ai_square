@@ -37,7 +37,11 @@ function setup(){
  vm.createContext(context);vm.runInContext(source+'\nglobalThis.workState=work;',context,{filename:'static/app.js workspace'});
  Object.assign(context,{detail:()=>query('detail'),ideaDetail:()=>query('ideaDetail'),loadIdeas:()=>query('loadIdeas'),inbox:()=>query('inbox'),renderWorkspace(){},renderIdeas(){}});
  Object.assign(context.workState,{idea:{id:9,revision:3},feedback:{id:7,tool:1},taxonomy:{id:'category-0',kind:'category'},access:{id:'1:member',status:'승인'},grantTool:1,userMode:'grant',notifications:[{id:'n1',target:{type:'tool',id:1}}]});
- function invoke(action){const result=context.actions[action]({dataset:{id:action==='notification-open'?'n1':action==='idea-claim'?'9':'1',user:'member'}});return confirmations.length?confirmations.shift()():result;}
+ function invoke(action){
+  const user=action==='subscribe'?context.server.user.id:'member';
+  const result=context.actions[action]({dataset:{id:action==='notification-open'?'n1':action==='idea-claim'?'9':'1',user},getAttribute:name=>name==='aria-pressed'?'false':null});
+  return confirmations.length?confirmations.shift()():result;
+ }
  function form(kind){
   const button={disabled:false},node={dataset:{workForm:kind},entries:[['name','Example'],['desc','Description'],['reason','Reason'],['order','1'],['enabled','true'],['text','Reply'],['status','접수'],['tool','1']],querySelectorAll:()=>[button]};
   return {node,button,submit:()=>listeners.submit[0]({target:node,preventDefault(){},stopImmediatePropagation(){}})};

@@ -62,6 +62,27 @@ def test_member_request_admin_approval_and_admin_autoapproval(app):
     assert not month(owner)['canManage'] and month(admin)['canManage']
 
 
+@pytest.mark.parametrize('status', ['approved', 'rejected', 'cancelled'])
+def test_decision_note_is_private_on_calendar_and_detail(app, status):
+    owner, oh = ready(app, 'owner')
+    admin, ah = ready(app, 'admin')
+    member, _ = ready(app, 'member')
+    row = create(owner, oh).json['reservation']
+    detail = '/api/immersion-room/reservations/' + row['id']
+    note = '신청자에게만 전달할 일정 조율 안내'
+    assert transition(admin, ah, row, status, reason=note).status_code == 200
+    for client in (admin, owner):
+        assert month(client)['reservations'][0]['reason'] == note
+        assert client.get(detail).json['reservation']['reason'] == note
+    if status == 'approved':
+        for public in (month(member)['reservations'][0], member.get(detail).json['reservation']):
+            assert 'reason' not in public and note not in str(public)
+            assert public['purpose'] == row['purpose'] and public['owner'] == row['owner']
+    else:
+        assert not month(member)['reservations']
+        assert member.get(detail).status_code == 404
+
+
 def test_pending_all_day_blocks_and_am_pm_coexist(app):
     owner, oh = ready(app)
     member, mh = ready(app, 'member')

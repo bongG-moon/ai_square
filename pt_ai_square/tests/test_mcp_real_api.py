@@ -71,6 +71,8 @@ def test_real_mcp_new_update_install_counts_and_rollback(app,server,tmp_path,mon
     assert runtime.get_item(tid)['installationIdentity']==identity
     assert runtime.search_items('업무 메모')['items'][0]['id']==tid
     assert runtime.search_items('업무 메모')['items'][0]['installationIdentity']==identity
+    assert runtime.search_items('/memo-summary',kind='스킬',limit=3)['items'][0]['id']==tid
+    assert runtime.search_items('/memo-summary-wrong')['items']==[]
     assert runtime.connection_status()['user']['id']=='owner'
     assert runtime.client.manifest(tid)['installationIdentity']==identity
     received=runtime.download_item(tid)
@@ -91,6 +93,7 @@ def test_real_mcp_new_update_install_counts_and_rollback(app,server,tmp_path,mon
     second=chat_publish(runtime,draft2)
     assert second['version']==2 and second['installationIdentity'] is None
     assert second['installedSkillName']==''
+    assert runtime.search_items('/memo-summary')['items']==[]
     if as_folder:
         historical=owner.get(f'/api/tools/{tid}/releases/1/deployment').json
         assert historical['installationIdentity']==identity and historical['installedSkillName']=='memo-summary'

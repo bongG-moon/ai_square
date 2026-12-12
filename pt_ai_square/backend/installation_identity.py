@@ -120,3 +120,22 @@ def active_identity(tool, *, readable=False):
     except (OSError, UnicodeError, BadRequest, zipfile.BadZipFile, RuntimeError, zlib.error):
         return None
     return dict(kind=kind, label=LABELS[kind], name=name, release=version) if name else None
+
+
+def installation_hint(tool, item):
+    """Give readers a planning hint. Only the local installer can confirm readiness."""
+    release = next((v for v in tool.get('versions', []) if v.get('n') == item['active']), None)
+    if not release or release.get('deleted') or release.get('withdrawn'):
+        return None
+    profile = (release.get('data') or {}).get('installProfile')
+    if profile:
+        kind = profile.get('kind')
+        if release.get('path') and (kind == 'installer' or kind in {'skill', 'mcp'} and profile.get('host') == 'claude'):
+            return {'kind': kind, 'method': 'declared'}
+    elif (item['type'] == 'Skill' and item['platform'] == 'Claude' and release.get('path')
+          and release.get('name', '').lower().endswith('.zip') and not release.get('packageWarning')
+          and (release.get('package') is None or release['package'].get('entryPoint') == 'SKILL.md')
+          and re.fullmatch(r'[a-z][a-z0-9-]{1,63}', item['installedSkillName'])
+          and item['installedSkillName'] not in {'synced', 'anthropic-skills'}):
+        return {'kind': 'skill', 'method': 'skill_candidate'}
+    return {'kind': 'manual', 'method': 'manual'}

@@ -3,7 +3,8 @@ const {test}=require('node:test');
 const read=name=>fs.readFileSync(path.join(__dirname,'../frontend',name),'utf8');
 const source=read('frontend_tool_links.js'),api=read('frontend_api.js'),workspace=read('frontend_workspace.js');
 const bootstrapRefresh=api.slice(api.indexOf('async function refresh('),api.indexOf('async function mutate('));
-const detailFlow=workspace.slice(workspace.indexOf("detail=async function(id,tab='intro'){"),workspace.indexOf('// Mutations belong to one account/tool'));
+const detailFlow=workspace.slice(workspace.indexOf('function toolSubscriptionLabel('),workspace.indexOf('function renderDetailViews('))+
+ workspace.slice(workspace.indexOf("detail=async function(id,tab='intro'){"),workspace.indexOf('// Mutations belong to one account/tool'));
 const ax=read('frontend_ax_workspace.js'),axStartup=ax.slice(0,ax.indexOf('async function loadAxWorkspace('));
 const tick=()=>new Promise(setImmediate);
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}

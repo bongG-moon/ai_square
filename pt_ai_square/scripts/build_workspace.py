@@ -15,9 +15,9 @@ s=s[:activity_start]+(BASE/'frontend/frontend_activity.js').read_text(encoding='
 # The base handler is superseded by the workspace handler below, but retain
 # source/bundle parity for callers that exercise the base management dialog.
 source_api=(BASE/'frontend/frontend_api.js').read_text(encoding='utf-8')
-admin_line=next(line for line in source_api.splitlines() if line.startswith("actions['admin-tab']="))
-old_admin_line=next(line for line in s.splitlines() if line.startswith("actions['admin-tab']="))
-s=s.replace(old_admin_line,admin_line,1)
+api_start=s.index('const server={csrf:')
+api_end=s.index('function activityPanel()',api_start)
+s=s[:api_start]+source_api.rstrip()+'\n'+s[api_end:]
 start='// BEGIN WORKSPACE EXTENSION\n';end='// END WORKSPACE EXTENSION\n'
 if start in s:
     a=s.index(start);b=s.index(end,a)+len(end);s=s[:a]+s[b:]

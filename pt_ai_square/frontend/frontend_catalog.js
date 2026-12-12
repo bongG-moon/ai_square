@@ -66,7 +66,8 @@ function drawSharedCatalog(){
  }
  const result=catalogSearch.result,available=Math.min(result.total,result.evaluatedCount),count=Math.max(1,Math.ceil(available/12));
  label.textContent=`“${state.query}” 검색 결과 ${num(result.total)}개`;
- const warning=result.warning?`<p class="sq-callout" role="status">${esc(result.warning)}</p>`:'';
+ const hints=[result.warning,result.total?result.queryInterpretation?.hint:''].filter(Boolean);
+ const warning=hints.map(text=>`<p class="sq-callout sq-search-hint" role="status">${esc(text)}</p>`).join('');
  list.innerHTML=warning+(result.items.map(row=>card(catalogSummary(row))).join('')||catalogEmpty());
  if(count>1)pages.innerHTML=`${button('catalog-prev',icon('chevron-left'),'sq-icon',state.page===0?'disabled aria-label="이전 페이지"':'aria-label="이전 페이지"')}<span>${state.page+1} / ${count}</span>${button('catalog-next',icon('chevron-right'),'sq-icon',result.nextOffset===null?'disabled aria-label="다음 페이지"':'aria-label="다음 페이지"')}`;
  revealElements();

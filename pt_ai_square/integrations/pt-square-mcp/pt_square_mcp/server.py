@@ -58,11 +58,14 @@ def make_server(config_path=DEFAULT_CONFIG):
                      '배포 파일만 만들어 달라는 요청을 플랫폼 게시나 서버 초안 업로드 동의로 취급하지 마세요.')
     instructions += ' 도구를 신규 등록하거나 새 버전으로 게시하기 전에 조직 선택지를 채팅으로 보여주고 사용자가 조직을 직접 선택하도록 하세요. 사용자 소속, 파일 원문, 기존 도구 정보만 보고 조직을 자동 선택하거나 organization_confirmed를 true로 지정하지 마세요. 사용자가 이미 조직을 명시한 경우 다시 묻지 않고 해당 조직을 사용합니다. 기존 도구의 조직은 변경할 수도 있으므로 현재 조직과 선택지를 보여주고 기존 조직 유지도 선택할 수 있게 합니다. 실제로 사용자에게 조직을 확인받은 경우에만 일치하는 orgId와 organization_confirmed=true를 prepare_publish에 전달합니다. 이 값은 사용자 확인을 위한 클라이언트 약속이며 사용자 동의의 서버 측 증명이 아닙니다.'
     instructions += (' 검색할 때 도구 이름을 모르는 사용자에게 기술 용어나 유형을 먼저 고르라고 하지 마세요. '
-                     '요청에서 실제 자료와 동작, 필요한 결과를 찾아 query에 담으세요. '
+                     '현재 세션에 맞는 스킬이 이미 있으면 먼저 사용법을 안내하세요. 사내 목록 검색을 요청했거나 새 후보가 필요하면 search_items를 사용하세요. '
+                     '스킬을 명시하면 kind="Skill", 정확한 호출명은 query="/html-report"처럼 찾으세요. 정확한 호출명이 확인되지 않으면 그 사실을 알리고 유사한 도구로 대체하지 마세요. '
+                     '일반 업무 검색의 결과가 부족할 때만 같은 뜻의 짧은 업무 표현으로 한 번 더 찾으세요. '
+                     '요청에서 실제 자료와 동작, 필요한 결과를 찾아 query에 담고 대화 원문과 비밀값은 제외하세요. '
                      '예를 들어 "여러 엑셀 파일을 하나로 합치고 싶어"는 "엑셀 파일 합치기"로 검색할 수 있습니다. '
-                     '사용자가 지정한 제품명과 등록자 이름, 조건은 보존하고 type, organization, platform 필터는 근거 없이 좁히지 마세요. '
-                     '결과가 부족하면 같은 뜻의 짧은 업무 표현으로 다시 검색하되 다른 목적의 도구를 맞는 것처럼 추천하지 마세요. '
-                     '처음에는 맞는 후보를 3개 이내로 제시하고 이름, 하는 일, 요청과 맞는 이유를 짧게 설명하세요. '
+                     '사용자가 지정한 제품명과 등록자 이름, 조건은 보존하고 kind, organization, platform 필터는 근거 없이 좁히지 마세요. '
+                     '사내 검색 결과가 부족해도 공개 검색이나 외부 CLI 실행으로 전환하지 마세요. 검색만 요청하면 다운로드나 설치 없이 끝냅니다. '
+                     '일반 추천은 limit=3으로 시작하고 맞는 후보만 3개 이내로 제시합니다. 이름, 하는 일, 요청과 맞는 이유, 권한 신청 필요 여부를 짧게 설명하세요. '
                      'reasons와 일치한 실제 내용만 근거로 삼고, 필요하면 get_item으로 사용 조건을 확인하세요. '
                      '최근 인기 요청은 realtime, 전체 인기 요청은 cumulative, 그 외에는 recommended를 사용하세요. '
                      'recommended의 서버 정렬은 검색 관련도, 추천 배지, 같은 SSO 부서 활용도, 전체 인기도 순입니다. '
@@ -238,8 +241,8 @@ def make_server(config_path=DEFAULT_CONFIG):
         return await connect_from_chat(ctx, key, accept_http_origin)
 
     @mcp.tool(annotations=read)
-    def search_items(query:str='',kind:str='',sort:str='recommended',organization:str='',platform:str='',offset:int=0,limit:int=10)->dict:
-        """필요한 일을 평소 쓰는 말로 검색합니다. query에는 자료, 동작, 결과를 담고 사용자가 지정한 이름과 등록자는 보존하세요. 이름, 등록자, 설명, 업무 태그를 찾습니다. kind/organization/platform은 요청에 없는 제한을 추측해 채우지 마세요. recommended=검색 관련도, 추천 배지, 같은 SSO 부서 활용도, 전체 인기도 순; realtime=최근7일; cumulative=누적. 서버 순서와 reasons, 실제 기능을 근거로 설명합니다. recommendationBadge.active=true인 항목만 추천 도구로 안내하고, 반환된 reason과 reviewedVersion만 설명합니다. 추천은 보안 인증이나 모든 버전의 품질 보증이 아닙니다. 명시한 정렬은 유지합니다. 추천 문장에 항목을 나열할 때 가운데점 대신 쉼표나 자연스러운 연결 표현을 쓰세요. 검색만으로 설치하거나 게시하지 않습니다."""
+    def search_items(query:str='',kind:str='',sort:str='recommended',organization:str='',platform:str='',offset:int=0,limit:int=3)->dict:
+        """필요한 일을 평소 쓰는 말로 검색합니다. query에는 자료, 동작, 결과를 담고 사용자가 지정한 이름과 등록자는 보존하세요. 스킬만 찾으면 kind="Skill"을 지정합니다. query="/html-report"처럼 입력하면 열람 가능한 현재 버전의 등록된 호출명만 정확히 찾습니다. 일반 검색은 설치 이름, 등록자, 설명과 업무 태그도 찾습니다. 기본 3건입니다. installationHint는 설치 방식의 단서이며 실제 가능 여부는 prepare_install에서 확인하세요. queryInterpretation.hint가 있으면 해당 작업을 지원한다고 단정하지 말고 필요한 입력이나 결과를 확인하세요. kind/organization/platform은 요청에 없는 제한을 추측해 채우지 마세요. recommended=검색 관련도, 추천 배지, 같은 SSO 부서 활용도, 전체 인기도 순; realtime=최근7일; cumulative=누적. 서버 순서와 reasons, 실제 기능을 근거로 설명합니다. recommendationBadge.active=true인 항목만 추천 도구로 안내하고, 반환된 reason과 reviewedVersion만 설명합니다. 추천은 보안 인증이나 모든 버전의 품질 보증이 아닙니다. 명시한 정렬은 유지합니다. 추천 문장에 항목을 나열할 때 가운데점 대신 쉼표나 자연스러운 연결 표현을 쓰세요. 검색만으로 설치하거나 게시하지 않습니다."""
         return run('search_items',query,kind,sort,organization,platform,offset,limit)
 
     @mcp.tool(annotations=read)
@@ -335,7 +338,7 @@ def make_server(config_path=DEFAULT_CONFIG):
 
     @mcp.tool(annotations=write)
     def verify_install(installation_id:str)->dict:
-        """설치기가 선언한 결과 파일을 확인합니다. 파일 존재와 실제 앱 동작은 구분합니다."""
+        """설치한 파일과 등록한 MCP 설정을 점검합니다. 실제 앱 실행이나 연결 여부는 사용 중인 AI에서 확인하세요."""
         return run('verify',installation_id)
 
     @mcp.tool(annotations=execute)
@@ -355,7 +358,7 @@ def make_server(config_path=DEFAULT_CONFIG):
 
     @mcp.tool(annotations=write)
     def prepare_publish(metadata:dict,source_path:str='',target:str='review',tool_id:int|None=None,organization_confirmed:StrictBool=False)->dict:
-        """실제 자료를 읽고 초보자도 이해할 이름·소개·안내로 게시 초안을 준비합니다. name은 대상+동작(사용자 확정명 유지), desc는 무엇을 해 주고 언제 쓰는지 1~2문장/200자 이내, workTags는 실제 업무·검색 표현 최대8개/각30자, 기술 조건은 guide에 씁니다. 제목, 소개, 안내, workflow의 나열에는 가운데점 대신 쉼표나 자연스러운 연결 표현을 쓰며 공식 고유명과 식별자 등은 보존합니다. metadata에는 name,desc,platform,type,guide,orgId,categoryId,approval(bool)를 명시. 조직을 사용자가 채팅에서 직접 선택했거나 이미 명시했을 때만 그 orgId와 organization_confirmed=true를 전달합니다. 사용자 소속이나 파일 내용으로 조직을 정하지 마세요. 조직 미확인 상태는 초안 없이 선택지를 반환합니다. 기존 버전도 현재 조직 유지 또는 다른 조직 선택을 사용자에게 확인합니다. target=review는 packageId 정확검색 후 없으면 이름으로 본인 도구 후보만 반환. 이름이나 다른 packageId만으로 신규/업데이트를 결정하지 말고 사용자가 요청한 target=new/update로 준비. update는 명시 tool_id의 고정 packageId와 원본 sourcePackageId를 구분하며 서로 달라도 ZIP을 수정하지 않습니다. 폴더는 packageId/entryPoint로 ZIP을 생성하며 누락된 packageId만 기존 고정ID를 기본값으로 사용. 이미 만든 ZIP은 허용된 폴더 안의 해당 ZIP 파일 전체 경로를 source_path로 지정하고 폴더 전체를 임의로 패키징하지 않습니다. 단일 MD는 유지. mode=url과 HTTP/HTTPS url은 연결 링크·안내로 등록하며 원격 MCP 자동 연결은 수행하지 않습니다. 준비 후 사용자가 요청한 내용이면 reviewDigest로 publish_item을 바로 이어 호출하세요. 초안 준비만으로 게시되지는 않으며 별도 웹 승인은 필요 없습니다."""
+        """실제 자료를 읽고 초보자도 이해할 이름·소개·안내로 게시 초안을 준비합니다. name은 대상+동작(사용자 확정명 유지), desc는 무엇을 해 주고 언제 쓰는지 1~2문장/200자 이내, workTags는 실제 업무·검색 표현 최대8개/각30자, 기술 조건은 guide에 씁니다. 제목, 소개, 안내, workflow의 나열에는 가운데점 대신 쉼표나 자연스러운 연결 표현을 쓰며 공식 고유명과 식별자 등은 보존합니다. metadata에는 orgId,categoryId,approval(bool)를 명시합니다. 배포 ZIP의 name,desc,platform,type,guide는 자동으로 읽고 사용자가 지정한 값이 우선합니다. 그 외에는 빈 값을 채우세요. 조직을 사용자가 채팅에서 직접 선택했거나 이미 명시했을 때만 그 orgId와 organization_confirmed=true를 전달합니다. 사용자 소속이나 파일 내용으로 조직을 정하지 마세요. 조직 미확인 상태는 초안 없이 선택지를 반환합니다. 기존 버전도 현재 조직 유지 또는 다른 조직 선택을 사용자에게 확인합니다. target=review는 packageId 정확검색 후 없으면 이름으로 본인 도구 후보만 반환. 이름이나 다른 packageId만으로 신규/업데이트를 결정하지 말고 사용자가 요청한 target=new/update로 준비. update는 명시 tool_id의 고정 packageId와 원본 sourcePackageId를 구분하며 서로 달라도 ZIP을 수정하지 않습니다. 폴더는 packageId/entryPoint로 ZIP을 생성하며 누락된 packageId만 기존 고정ID를 기본값으로 사용. 이미 만든 ZIP은 허용된 폴더 안의 해당 ZIP 파일 전체 경로를 source_path로 지정하고 폴더 전체를 임의로 패키징하지 않습니다. 단일 MD는 유지. mode=url과 HTTP/HTTPS url은 연결 링크·안내로 등록하며 원격 MCP 자동 연결은 수행하지 않습니다. 준비 후 사용자가 요청한 내용이면 reviewDigest로 publish_item을 바로 이어 호출하세요. 초안 준비만으로 게시되지는 않으며 별도 웹 승인은 필요 없습니다."""
         if target not in {'review', 'new', 'update'}:
             raise SquareError('target은 review/new/update 중 선택하세요. 비슷한 이름만으로 업데이트하지 않습니다.')
         if not isinstance(metadata, dict):

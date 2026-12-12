@@ -83,6 +83,12 @@ function setup(storage=new Map(),user='employee-a'){
  const editedPublish=editing.c.actions.publish();editing.c.closeModal();editing.c.register();editing.c.runtime.step=1;editing.c.wizard();editing.input('name','다음 작성');
  editing.requests.shift().resolve({id:99,version:1});await editedPublish;assert.equal(editing.c.runtime.draft.name,'다음 작성');assert.equal(JSON.parse([...editing.storage.values()][0]).pending,null);
  const editingReload=setup(editing.storage);editingReload.c.register();assert.equal(editingReload.c.runtime.draft.name,'다음 작성');assert.equal(editingReload.c.runtime.publishAttempt,null);
+ // Returning to another step alone must not leave a copy of a successful
+ // publication behind. Its receipt replaces the reopened, unchanged form.
+ phase='pending unchanged step';const unchanged=setup();unchanged.c.register();unchanged.input('name','완료된 게시');unchanged.input('desc','같은 내용');unchanged.c.runtime.draft.file=file;unchanged.c.runtime.step=3;unchanged.c.wizard();
+ const unchangedPublish=unchanged.c.actions.publish();unchanged.c.closeModal();unchanged.c.register();unchanged.c.runtime.detailLoadToken=6;unchanged.c.runtime.step=2;unchanged.c.wizard();
+ unchanged.requests.shift().resolve({id:98,version:1});await unchangedPublish;
+ assert.equal(unchanged.c.runtime.draft,null);assert.equal(unchanged.storage.size,0);assert.equal(unchanged.form,null);
  // Receipt recovery obeys the same late-response rule as the upload itself.
  phase='receipt newer edits';const receiptEdit=setup(new Map(pendingStorage));receiptEdit.c.register();const receiptCheck=receiptEdit.c.actions['registration-check-result']();receiptEdit.input('name','결과 확인 중 다음 초안');
  receiptEdit.requests.shift().resolve({status:'confirmed',id:41,version:1});await receiptCheck;assert.equal(receiptEdit.c.runtime.draft.name,'결과 확인 중 다음 초안');assert.equal(JSON.parse([...receiptEdit.storage.values()][0]).pending,null);

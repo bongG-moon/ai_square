@@ -60,6 +60,24 @@ async function copyToolShareLink(trigger) {
  announce('선택한 주소를 Ctrl+C 또는 복사 메뉴로 복사하세요.');
 }
 
+actions['copy-installation-name']=async trigger=>{
+ const code=trigger.closest('#sq-installed-skill-name,.sq-install-prompt')?.querySelector('code');
+ const copied=trigger.closest('.sq-install-prompt')?'설치 요청을 복사했습니다.':'이름을 복사했습니다.';
+ if(!code||!code.isConnected||!$('#sq-dialog')?.open)return;
+ try{
+  if(navigator.clipboard?.writeText){
+   await navigator.clipboard.writeText(code.textContent);
+   if(code.isConnected)announce(copied);
+   return;
+  }
+ }catch{/* On intranet HTTP, keep a manual copy path. */}
+ if(!code.isConnected)return;
+ const range=document.createRange(),selection=window.getSelection();
+ range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
+ try{if(document.execCommand?.('copy')){selection.removeAllRanges();announce(copied);return;}}catch{}
+ announce('선택한 내용을 Ctrl+C 또는 복사 메뉴로 복사하세요.');
+};
+
 actions['copy-tool-link'] = copyToolShareLink;
 
 const toolShareOriginalModal = openModal;

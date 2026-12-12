@@ -65,6 +65,32 @@ test('newer month load wins and does not overwrite drafted booking details',asyn
  assert.equal(h.s.month,'2026-11');assert.match(h.c.workspace.innerHTML,/11월 예약/);assert.doesNotMatch(h.c.workspace.innerHTML,/늦은 이전 응답/);assert.equal(h.s.draft.title,'유지할 제목');
 });
 
+test('month navigation drops stale dates and keeps the user text, slot and explicitly chosen next date',async()=>{
+ const h=setup();await h.ready([reservation()]);h.draft({title:'유지할 제목',slot:'pm'});
+ const next=h.c.roomSetMonth(1);h.answerCalendar(2);await next;
+ assert.equal(h.s.draft.startDate,'');assert.equal(h.s.draft.endDate,'');assert.equal(h.s.selectionAnchor,null);
+ assert.equal(h.s.draft.title,'유지할 제목');assert.equal(h.s.draft.slot,'pm');
+ assert.match(h.c.roomRequestForm(h.s),/ir-submit" type="submit" disabled/);
+ assert.match(h.c.roomSelectionSummary(h.s),/날짜를 선택/);assert.doesNotMatch(h.c.roomSelectionSummary(h.s),/0건/);
+ assert.equal(await h.c.submitImmersionRoom(),false);assert.equal(h.requests.length,4);
+ h.c.roomSelect('2026-11-15');
+ assert.equal(h.c.roomRangeStatus(h.s),'');assert.equal(h.s.draft.endDate,'2026-11-15');
+});
+
+test('manual cross-month summary waits for the complete period and discards stale reads',async()=>{
+ const h=setup();await h.ready();h.draft({startDate:'2026-10-31',endDate:'2026-11-18'});
+ const first=h.c.roomCheckRange(h.s);assert.equal(h.requests[2].url,'/api/immersion-room?start=2026-10-31&end=2026-11-18');
+ assert.equal(await h.c.submitImmersionRoom(),false);assert.equal(h.requests.length,3);
+ h.s.draft.endDate='2026-11-24';const second=h.c.roomCheckRange(h.s);
+ h.requests[3].resolve({reservations:[reservation({startDate:'2026-11-21',endDate:'2026-11-22'})]});await second;
+ h.requests[2].resolve({reservations:[]});await first;
+ assert.equal(h.c.roomRangeStatus(h.s),'');assert.match(h.c.roomSelectionSummary(h.s),/1건/);
+ h.c.openRoomDetail('reservation-1');assert.match(h.opened.at(-1).html,/2026-11-21/);
+ const retry=h.c.roomCheckRange(h.s);h.requests[4].reject(Error('offline'));await retry;
+ assert.match(h.c.roomSelectionSummary(h.s),/새로고침/);assert.equal(await h.c.submitImmersionRoom(),false);
+ h.c.roomSelect('2026-10-31');assert.equal(h.c.roomRangeStatus(h.s),'');
+});
+
 test('holiday failure leaves bookings usable; reservation failure offers retry without fake empty success',async()=>{
  const h=setup(),p=h.c.openImmersionRoom();h.requests[0].resolve({reservations:[reservation()],today:'2026-10-28',canManage:false});h.requests[1].reject(Error('failed'));await p;
  assert.match(h.c.workspace.innerHTML,/공휴일 정보를 불러오지 못했습니다/);assert.equal(h.s.loadedMonth,h.s.month);

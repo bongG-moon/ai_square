@@ -47,7 +47,10 @@ def _file(path):
 def _bytes(path, content):
     path = no_links(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = no_links(path.with_name(path.name + '.recovery-new'))
+    # Backup directories are per transaction. Avoid extending an already long
+    # Windows path when staging the original configuration for recovery.
+    temporary = no_links(path.with_name('.tmp' if path.name == 'config.before'
+                                       else path.name + '.recovery-new'))
     with temporary.open('wb') as stream:
         stream.write(content); stream.flush(); os.fsync(stream.fileno())
     os.replace(temporary, path)

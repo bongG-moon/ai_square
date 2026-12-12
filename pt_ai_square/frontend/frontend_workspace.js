@@ -26,7 +26,7 @@ render=function(){
  $('#ws-admin-nav').hidden=server.user.role!=='admin';
  renderUnreadCount();
  if(special){
-  const labels={manage:['내가 나눈 노하우.','동료의 피드백으로 더 나은 도구로.'],admin:['함께 쓰는 공간을 가꾸세요.','좋은 공유가 이어질 수 있도록.'],ideas:['작은 불편함도 좋은 시작.','함께 만들고 싶은 도구를 이야기하세요.'],ax:['AX Workspace.','업무를 연결하는 시작.'],'immersion-room':['AI 몰입룸.','함께 배우고, 깊이 몰입하는 시간.']};
+  const labels={manage:['내가 나눈 노하우.','동료의 피드백으로 더 나은 도구로.'],admin:['관리자',''],ideas:['작은 불편함도 좋은 시작.','함께 만들고 싶은 도구를 이야기하세요.'],ax:['AX Workspace.','업무를 연결하는 시작.'],'immersion-room':['AI 몰입룸.','함께 배우고, 깊이 몰입하는 시간.']};
   setPageHeading(...labels[state.route],true);renderWorkspace();
  }
  enhanceSelects();
@@ -41,6 +41,15 @@ actions['close-dialog']=closeModal;
 // Escape's cancel event is synchronous. A queued close event could otherwise cancel
 // a newly requested detail after a deliberate close-and-open sequence.
 $('#sq-dialog').addEventListener('cancel',()=>{activeDetailView=null;invalidateDetailLoad();});
+function populateToolTaxonomy(select,rows,source,previous,key){
+ // Base markup can omit custom categories and other organizations. Reading
+ // select.value at that point would silently substitute the first option.
+ const allowed=rows.filter(row=>!row.deletionPending&&(row.enabled||previous?.[key+'Id']===row.id));
+ const id=source?.[key+'Id'],name=source?.[key];
+ const selected=allowed.find(row=>id?row.id===id:row.name===name);
+ const placeholder=key==='org'?'등록 조직을 선택해 주세요.':'업무 분야를 선택해 주세요.';
+ select.innerHTML=(selected?'':`<option value="" disabled selected>${placeholder}</option>`)+options(allowed.map(row=>row.name),selected?.name);
+}
 function decorateForms(){
  const form=$('#sq-register-form')||$('#sq-edit-tool-form');if(!form)return;
  const editing=form.id==='sq-edit-tool-form'?getItem(runtime.detailId):null;
@@ -58,10 +67,11 @@ function decorateForms(){
  }
  form.querySelector('[name=visibility]')?.closest('label')?.remove();$('#sq-audience')?.remove();
  const audience=form.querySelector('[name=audience]');audience?.closest('.sq-field')?.remove();
- const org=form.querySelector('[name=org]');if(org){const old=editing?.org??org.value;org.innerHTML=options(organizations.filter(o=>o.enabled||o.name===old).map(o=>o.name),old);}
+ const previous=editing||(runtime.releaseId?getItem(runtime.releaseId):null);
+ const org=form.querySelector('[name=org]');if(org)populateToolTaxonomy(org,organizations,editing||runtime.draft,previous,'org');
  let cat=form.querySelector('[name=category]');
- if(!cat&&form.id==='sq-edit-tool-form'){const label=document.createElement('label');label.className='sq-field';label.innerHTML='<span>업무 분야</span><select name="category"></select>';form.querySelector('.sq-form-grid').append(label);cat=label.querySelector('select');cat.dataset.previous=getItem(runtime.detailId).category;}
- if(cat){const old=cat.dataset.previous||cat.value;cat.innerHTML=options((server.categories||[]).filter(c=>c.enabled||c.name===old).map(c=>c.name),old);}
+ if(!cat&&form.id==='sq-edit-tool-form'){const label=document.createElement('label');label.className='sq-field';label.innerHTML='<span>업무 분야</span><select name="category"></select>';form.querySelector('.sq-form-grid').append(label);cat=label.querySelector('select');}
+ if(cat)populateToolTaxonomy(cat,server.categories||[],editing||runtime.draft,previous,'category');
  const approval=form.querySelector('[name=approval]');
  if(approval){
   const checked=approval.type==='checkbox'?approval.checked:approval.value==='true';
@@ -104,6 +114,11 @@ $('#sq-dialog').addEventListener('close',()=>closePicker());
 
 manage=function(tab='tools'){work.tab=tab;const adminTab=['storage','activity','taxonomy','orgs','admins'].includes(tab);work.scope=adminTab?'all':'mine';if($('#sq-dialog').open)closeModal();navigate(adminTab?'admin':'manage');};
 function managementItems(){return items.filter(x=>work.scope==='all'||x.ownerId===server.user.id);}
+function managementDeleteAction(x,isAdmin){
+ const label=esc(x.name);
+ if(!isAdmin)return button('delete-tool',icon('trash-2'),'sq-icon ws-danger',`data-id="${x.id}" aria-label="${label} 삭제"`);
+ return `<details class="ws-row-more" name="ws-admin-more"><summary aria-label="${label} 추가 작업" title="추가 작업"><span aria-hidden="true">•••</span></summary>${button('delete-tool',icon('trash-2')+'휴지통으로 이동','sq-secondary ws-danger',`type="button" data-id="${x.id}" aria-label="${label} 휴지통으로 이동"`)}</details>`;
+}
 function adminToolsFilters(){return work.toolsFilters||(work.toolsFilters={query:'',org:'',type:'',visibility:''});}
 function adminToolsDraft(){return work.toolsFilterDraft||(work.toolsFilterDraft={...adminToolsFilters()});}
 function adminToolsFiltersActive(){return Object.values(adminToolsFilters()).some(value=>String(value||'').trim());}
@@ -179,6 +194,7 @@ function deletionJobsPanel(){
  const jobs=(work.deletionJobs||[]).filter(j=>j.kind==='idea'||!items.some(x=>x.id===j.entityId&&x.purgePending));
  return jobs.length?`<div class="ws-panel-head"><div><h2>마무리가 필요한 삭제</h2><p>파일이나 데이터 정리를 완료하지 못한 항목입니다. 다시 시도하면 남은 부분부터 처리합니다.</p></div></div><div class="ws-list">${jobs.map(j=>`<div class="ws-row"><span class="ws-avatar">${icon('refresh-cw')}</span><div class="ws-row-main"><strong>${j.kind==='idea'?'기능 요청':'등록 기능'} #${j.entityId}</strong><p>${dated(j.created)} · 삭제 처리 중</p></div>${button('retry-deletion','삭제 다시 시도','sq-secondary ws-danger',`data-job="${esc(j.id)}"`)}</div>`).join('')}</div>`:'';
 }
+actions['reload-management']=()=>{work.loadFailed=false;renderWorkspace();};
 function renderWorkspace(){
  const query=$('#ws-admin-tools-query');
  const queryFocus=adminToolsVisible()&&query?.matches?.(':focus')?{start:query.selectionStart,end:query.selectionEnd,direction:query.selectionDirection}:null;
@@ -187,15 +203,26 @@ function renderWorkspace(){
  if(state.route==='ideas'){renderIdeas();return;}
  if(state.route==='ax'){renderAxWorkspace();return;}
  const isAdmin=state.route==='admin';work.scope=isAdmin?'all':'mine';
+ if(server.cardsOnly){
+  workspace.innerHTML=work.loadFailed?button('reload-management','관리 목록 다시 불러오기'):'<p role="status">등록 정보와 버전 이력을 불러오는 중입니다.</p>';
+  if(!work.loadingCatalog&&!work.loadFailed){
+   work.loadingCatalog=true;
+   refresh().catch(error=>{
+    if(['admin','manage'].includes(state.route)){work.loadFailed=true;renderWorkspace();showError(error);}
+   }).finally(()=>{work.loadingCatalog=false;});
+  }
+  return;
+ }
+ work.loadFailed=false;
  const tabs=isAdmin?[['tools','전체 기능'],['trash','휴지통'],['requests','권한 관리'],['taxonomy','조직·업무'],['admins','관리자 설정'],['storage','저장 공간'],['activity','사용 이력'],['room-admin','몰입룸 신청']]:[['tools','내 등록 기능'],['contributions','내 기여도'],['trash','휴지통'],['requests','권한 관리'],['feedback','피드백']];
  if(!tabs.some(t=>t[0]===work.tab))work.tab='tools';
  const list=managementItems();const pending=requests.filter(r=>r.status==='대기'&&(isAdmin||r.ownerId===server.user.id)).length;
- let html=`<div class="ws-summary${isAdmin?' ws-admin-summary':''}"><div><span>공유한 기능</span><strong>${list.filter(x=>!x.deleted).length}<small>개</small></strong></div><div><span>승인 대기</span><strong>${pending}<small>건</small></strong></div><div><span>새로운 피드백</span><strong>${list.reduce((n,x)=>n+x.comments.filter(c=>c.status==='접수').length,0)}<small>건</small></strong></div><div class="ws-summary-action">${button('register',icon('plus')+' 기능 등록','sq-primary')}</div></div><div class="ws-surface${isAdmin?' ws-admin-surface':''}"><div class="sq-tabs ws-tabs">${tabs.map(([id,label])=>button('workspace-tab',label,'',`data-tab="${id}" aria-pressed="${work.tab===id}"`)).join('')}</div>`;
+ let html=`<div class="ws-summary${isAdmin?' ws-admin-summary':''}"><div><span>공유한 기능</span><strong>${list.filter(x=>!x.deleted).length}<small>개</small></strong></div><div><span>승인 대기</span><strong>${pending}<small>건</small></strong></div><div><span>새로운 피드백</span><strong>${list.reduce((n,x)=>n+x.comments.filter(c=>c.status==='접수').length,0)}<small>건</small></strong></div>${isAdmin?'':`<div class="ws-summary-action">${button('register',icon('plus')+' 기능 등록','sq-primary')}</div>`}</div><div class="ws-surface${isAdmin?' ws-admin-surface':''}"><div class="sq-tabs ws-tabs">${tabs.map(([id,label])=>button('workspace-tab',label,'',`data-tab="${id}" aria-pressed="${work.tab===id}"`)).join('')}</div>`;
  if(work.tab==='tools'||work.tab==='trash'){
   const trash=work.tab==='trash',rows=list.filter(x=>!!x.deleted===trash);
   const filteredRows=isAdmin&&!trash?adminToolMatches(rows):rows;
   const page=isAdmin&&!trash?adminToolsPage(filteredRows):null,visibleRows=page?page.rows:rows;
-  html+=`<div class="ws-panel-head"><div><h2 ${page?'id="ws-admin-tools-heading" tabindex="-1"':''}>${trash?'휴지통':isAdmin?'전체 등록 기능':'내가 공유한 기능'}</h2><p>${trash?'복원하면 다시 사용할 수 있습니다. 영구 삭제하면 파일과 관련 기록은 제거되지만, 그동안의 기여도는 유지됩니다.':'등록 정보와 배포 버전, 조회 권한을 관리하세요.'}</p></div>${page?adminToolsPageSize():trash?badge(rows.length+'개'):''}</div>${page?adminToolsFilterForm(rows,filteredRows.length):''}<div class="ws-list" ${page?'id="ws-admin-tool-list"':''}>${visibleRows.map(x=>`<article class="ws-row"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(trash?'trash-2':x.icon)}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${esc(x.org)} · ${esc(x.type)} · v${x.active}${isAdmin?' · '+esc(x.owner):''}</p>${x.purgePending?'<p class="ws-message">영구 삭제 처리 중입니다. 완료되지 않았다면 다시 시도해 주세요.</p>':''}</div>${badge(x.purgePending?'삭제 처리 중':trash?'휴지통':x.approval?'승인 후 조회':'전체 공개')}<div class="sq-row-actions">${trash?`${x.purgePending?'':button('restore-tool','복원','sq-link',`data-id="${x.id}"`)}${isAdmin?button('purge-tool',x.purgePending?'삭제 다시 시도':'영구 삭제','sq-secondary ws-danger',`data-id="${x.id}"`):''}`:`${button('edit-tool','수정','sq-link',`data-id="${x.id}"`)}${button('manage-versions','버전','sq-link',`data-id="${x.id}"`)}${button('grant-users','권한','sq-link',`data-id="${x.id}"`)}${isAdmin?recommendationAdminControl(x):''}${button('delete-tool',icon('trash-2'),'sq-icon ws-danger',`data-id="${x.id}" aria-label="${esc(x.name)} 삭제"`)}`}</div></article>`).join('')||blank(trash?'trash-2':page&&adminToolsFiltersActive()?'search':'package-open',trash?'휴지통이 비어 있습니다.':page&&adminToolsFiltersActive()?'조건에 맞는 기능이 없습니다.':'아직 등록한 기능이 없습니다.',trash?'휴지통으로 이동한 기능을 여기서 복원하거나 정리할 수 있습니다.':page&&adminToolsFiltersActive()?'검색어를 줄이거나 필터를 바꿔보세요. 초기화를 누르면 전체 목록으로 돌아갑니다.':'잘 만든 도구를 동료들과 공유해 보세요.')}</div>`;
+  html+=`<div class="ws-panel-head"><div><h2 ${page?'id="ws-admin-tools-heading" tabindex="-1"':''}>${trash?'휴지통':isAdmin?'전체 등록 기능':'내가 공유한 기능'}</h2><p>${trash?'복원하면 다시 사용할 수 있습니다. 영구 삭제하면 파일과 관련 기록은 제거되지만, 그동안의 기여도는 유지됩니다.':'등록 정보와 배포 버전, 조회 권한을 관리하세요.'}</p></div>${page?adminToolsPageSize():trash?badge(rows.length+'개'):''}</div>${page?adminToolsFilterForm(rows,filteredRows.length):''}<div class="ws-list" ${page?'id="ws-admin-tool-list"':''}>${visibleRows.map(x=>`<article class="ws-row"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(trash?'trash-2':x.icon)}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${esc(x.org)} · ${esc(x.type)} · v${x.active}${isAdmin?' · '+esc(x.owner):''}</p>${x.purgePending?'<p class="ws-message">영구 삭제 처리 중입니다. 완료되지 않았다면 다시 시도해 주세요.</p>':''}</div>${badge(x.purgePending?'삭제 처리 중':trash?'휴지통':x.approval?'승인 후 조회':'전체 공개')}<div class="sq-row-actions">${trash?`${x.purgePending?'':button('restore-tool','복원','sq-link',`data-id="${x.id}"`)}${isAdmin?button('purge-tool',x.purgePending?'삭제 다시 시도':'영구 삭제','sq-secondary ws-danger',`data-id="${x.id}"`):''}`:`${button('edit-tool','수정','sq-link',`data-id="${x.id}"`)}${button('manage-versions','버전','sq-link',`data-id="${x.id}"`)}${button('grant-users','권한','sq-link',`data-id="${x.id}"`)}${isAdmin?recommendationAdminControl(x):''}${managementDeleteAction(x,isAdmin)}`}</div></article>`).join('')||blank(trash?'trash-2':page&&adminToolsFiltersActive()?'search':'package-open',trash?'휴지통이 비어 있습니다.':page&&adminToolsFiltersActive()?'조건에 맞는 기능이 없습니다.':'아직 등록한 기능이 없습니다.',trash?'휴지통으로 이동한 기능을 여기서 복원하거나 정리할 수 있습니다.':page&&adminToolsFiltersActive()?'검색어를 줄이거나 필터를 바꿔보세요. 초기화를 누르면 전체 목록으로 돌아갑니다.':'잘 만든 도구를 동료들과 공유해 보세요.')}</div>`;
   if(page)html+=adminToolsPagination(page);
  }
 
@@ -221,6 +248,38 @@ function renderWorkspace(){
 }
 function taxonomyPanel(){return `<div class="ws-panel-head"><div><h2>조직과 업무 분류</h2><p>검색과 등록 화면의 분류를 관리합니다. 사용 중인 분류는 다른 항목으로 이관한 뒤 삭제할 수 있습니다.</p></div>${button('taxonomy-mappings',icon('arrow-right-left')+' 조직 매핑 관리','sq-secondary','type="button"')}</div><div class="ws-taxonomy">${[['organization','조직',organizations],['category','업무',server.categories||[]]].map(([kind,label,rows])=>`<section><div class="ws-panel-head"><h3>${label}</h3>${button('taxonomy-edit',icon('plus')+' 추가','sq-link',`data-kind="${kind}"`)}</div>${rows.map(x=>`<div class="ws-row"><span class="ws-order">${x.order}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${x.deletionPending?'삭제 처리 중':x.enabled?'선택 가능':'사용 중지 / 기존 기록 유지'}</p></div><div class="ws-taxonomy-actions">${button('taxonomy-edit',icon('pencil'),'sq-icon',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 수정" ${x.deletionPending?'disabled':''}`)}${button('taxonomy-delete',icon(x.deletionPending?'refresh-cw':'trash-2')+(x.deletionPending?' 마무리':' 삭제'),'sq-secondary ws-danger',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 삭제"`)}</div></div>`).join('')}</section>`).join('')}</div>`;}
 
+function toolSubscriptionLabel(enabled){return icon(enabled?'bell-ring':'bell')+(enabled?'업데이트 알림 켜짐':'업데이트 알림 받기');}
+function syncToolSubscription(){
+ if(!activeDetailView||!$('#sq-dialog')?.open||runtime.detailId!==activeDetailView)return;
+ const x=getItem(activeDetailView),b=$('.sq-detail-top [data-action="subscribe"]');
+ if(!x||!b||x.id!==Number(b.dataset.id)||b.dataset.user!==String(server.user.id))return;
+ const summary=$('.sq-detail-id p');
+ if(summary)summary.textContent=`다운로드 ${num(x.downloads)} · 좋아요 ${num(x.likes+(state.liked.has(x.id)?1:0))}`;
+ if(runtime.subscriptionWrites?.has(x.id))return;
+ const enabled=x.subscribed===true;
+ if(b.getAttribute('aria-pressed')===String(enabled))return;
+ b.setAttribute('aria-pressed',String(enabled));b.innerHTML=toolSubscriptionLabel(enabled);mountIcons();
+}
+async function toggleToolSubscription(b){
+ const x=getItem(b.dataset.id),pending=runtime.subscriptionWrites||(runtime.subscriptionWrites=new Set());
+ const user=server.user.id;
+ if(!x||pending.has(x.id)||b.dataset.user!=null&&b.dataset.user!==String(user))return;
+ // Send exactly what was offered on screen even if a download or another tab
+ // changed the server state between rendering the button and the click.
+ const enabled=b.getAttribute?.('aria-pressed')!=='true';
+ pending.add(x.id);b.disabled=true;
+ try{
+  const response=await requestAPI(`/api/tools/${x.id}/subscription`,'PUT',{enabled});
+  if(response.ok!==true)throw Error('알림 설정을 확인하지 못했습니다. 다시 시도해 주세요.');
+  if(server.user.id!==user)return;
+  const current=getItem(x.id);if(current)current.subscribed=enabled;
+  runtime.subscriptionRevision=(runtime.subscriptionRevision||0)+1;
+  await afterWorkspaceSave(()=>refresh());
+ }finally{
+  pending.delete(x.id);b.disabled=false;
+  if(user===server.user.id)syncToolSubscription();
+ }
+}
 function renderDetailViews(x){
  const summary=$('.sq-detail-id p');if(!summary)return;
  let counter=$('.sq-detail-view-count');
@@ -238,6 +297,7 @@ function recordDetailView(x){
  }).catch(()=>{});
 }
 detail=async function(id,tab='intro'){
+ const subscriptionRevision=runtime.subscriptionRevision;
  const openingView=activeDetailView!==Number(id)||!$('#sq-dialog').open;
  const requested=getItem(id);
  if(!requested)throw Error('이 기능은 삭제되었거나 더 이상 사용할 수 없습니다.');
@@ -261,12 +321,13 @@ detail=async function(id,tab='intro'){
  if(!x||x.deleted)return false;
  if(x!==requested&&x.approval&&x.access!=='approved'){lockedDetail(x);return false;}
  if(x.revision>fresh.revision)throw Error('도구 정보가 변경되었습니다. 상세를 다시 열어 주세요.');
+ if(subscriptionRevision!==runtime.subscriptionRevision)fresh.subscribed=x.subscribed;
  Object.assign(x,fresh,{likes:fresh.likes-(fresh.liked?1:0)});
  originalDetail(id,tab);
  activeDetailView=x.id;renderDetailViews(x);
  if(openingView&&server.dataMode!=='dummy')recordDetailView(x);
  deploymentLinks(x,tab);
- $('.sq-detail-top .sq-row-actions')?.insertAdjacentHTML('afterbegin',button('subscribe',icon(x.subscribed?'bell-ring':'bell')+(x.subscribed?'업데이트 알림 켜짐':'업데이트 알림 받기'),'sq-secondary',`data-id="${x.id}" aria-pressed="${x.subscribed}"`));
+ $('.sq-detail-top .sq-row-actions')?.insertAdjacentHTML('afterbegin',button('subscribe',toolSubscriptionLabel(x.subscribed),'sq-secondary',`data-id="${x.id}" data-user="${esc(server.user.id)}" aria-pressed="${x.subscribed===true}"`));
  if(tab==='comments'){
   const tabs=$('#sq-dialog-body .sq-tabs');while(tabs.nextElementSibling)tabs.nextElementSibling.remove();
   tabs.insertAdjacentHTML('afterend',`<div class="ws-feedback-list">${x.comments.map(c=>`<article class="ws-feedback"><div class="ws-feedback-head"><div><strong>${esc(c.author)}</strong><small>${dated(c.created)} · ${esc(c.kind)}</small></div>${badge(c.status)}</div><p>${esc(c.text)}</p>${c.replies.map(r=>`<div class="ws-reply"><strong>${esc(r.author)}</strong><small>${dated(r.created)} · ${esc(r.status||'답변')}</small><p>${esc(r.text||'처리 상태를 변경했습니다.')}</p></div>`).join('')}${x.canManage||c.user===server.user.id?button('feedback-reply','답변·상태 변경','sq-link',`data-id="${c.id}"`):''}</article>`).join('')||blank('message-circle','첫 번째 의견을 남겨주세요.','사용 경험이나 개선할 점을 나눠주세요.')}</div><form id="sq-comment-form" class="ws-compose"><label class="sq-field"><span>피드백 종류</span><select name="kind">${options(['개선 의견','사용 후기','오류 제보','아이디어 제안'],'개선 의견')}</select></label><label class="sq-field"><span>의견</span><textarea name="comment" required maxlength="4000" placeholder="사용해 보니 어떤 점이 좋았나요? 개선이 필요한 부분도 알려주세요."></textarea></label><div class="sq-actions"><button class="sq-primary">피드백 등록</button></div></form>`);
@@ -414,7 +475,7 @@ Object.assign(actions,{
  'idea-claim':b=>ask('이 요청의 개발을 맡으시겠어요?','내 이름이 개발 담당자로 표시되고 요청자에게 알림이 전달됩니다.',async()=>{await requestAPI(`/api/ideas/${b.dataset.id}`,'PATCH',{claim:true,expectedRevision:work.idea.revision});await afterWorkspaceSave(()=>ideaDetail(b.dataset.id));},'제가 구현할게요'),
  'feedback-open':b=>detail(b.dataset.id,'comments'),
  'feedback-reply':b=>{const x=getItem(runtime.detailId),c=x.comments.find(c=>c.id===+b.dataset.id);work.feedback=c;openModal('피드백에 답변하기',x.name,`<div class="sq-callout"><strong>${esc(c.author)}</strong><br>${esc(c.text)}</div><form data-work-form="feedback"><label class="sq-field"><span>답변</span><textarea name="text" maxlength="4000" placeholder="검토 결과나 진행 상황을 알려주세요."></textarea></label>${x.canManage?`<label class="sq-field"><span>처리 상태</span><select name="status">${options(['접수','검토 중','반영 중','반영 완료','보류'],c.status)}</select></label>`:''}<div class="sq-actions"><button class="sq-primary">답변 저장</button></div></form>`);},
- 'subscribe':async b=>{const x=getItem(b.dataset.id);await requestAPI(`/api/tools/${x.id}/subscription`,'PUT',{enabled:!x.subscribed});await afterWorkspaceSave(()=>detail(x.id,runtime.detailTab));},
+ 'subscribe':b=>toggleToolSubscription(b),
  'delete-tool':b=>{const x=getItem(b.dataset.id);ask('이 기능을 휴지통으로 이동할까요?',x.name+' — 목록과 다운로드가 중단됩니다. 등록자와 관리자가 복원할 수 있으며, 그동안의 기여도는 유지됩니다.',async()=>{await requestAPI(`/api/tools/${x.id}`,'DELETE',{expectedRevision:x.revision});await afterWorkspaceSave(()=>refresh());},'휴지통으로 이동');},
  'restore-tool':async b=>{const x=getItem(b.dataset.id);await requestAPI(`/api/tools/${x.id}/restore`,'POST',{expectedRevision:x.revision});closeModal();await afterWorkspaceSave(()=>refresh());},
  'retry-deletion':b=>{const job=(work.deletionJobs||[]).find(j=>j.id===b.dataset.job);if(server.user.role!=='admin'||!job)return;ask('남은 삭제 작업을 마무리할까요?','이미 시작한 영구 삭제를 이어서 처리합니다. 복원할 수 없습니다.',async()=>{const result=await requestAPI(job.kind==='idea'?`/api/ideas/${job.entityId}`:`/api/tools/${job.entityId}/purge`,job.kind==='idea'?'DELETE':'POST',{expectedRevision:job.revision});await afterWorkspaceSave(async()=>{await refresh();await loadDeletionJobs();if(state.route==='admin')renderWorkspace();});announce(result.pending&&!result.deleted?'아직 정리하지 못한 항목이 있습니다. 잠시 후 다시 시도해 주세요.':'삭제를 완료했습니다.');},'삭제 마무리');},

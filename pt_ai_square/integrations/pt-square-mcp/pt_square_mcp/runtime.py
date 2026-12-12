@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from .client import Client, positive, automatic_download_directory, installation_fields
 from .config import AuthenticationRequired, SquareError, Settings, atomic_json, scoped_path, no_links
-from .files import inspect, package, sha256
+from .files import inspect, package, sha256, zip_metadata
 from .install import Installer, digest
 from .profiles import validate_profile
 
@@ -43,11 +43,15 @@ class Runtime:
                     transport='local-stdio',databaseAccess=False,credentialStored=self.settings.data['credentialRef'].split(':')[0],
                     encryptedTransport=self.settings.url.startswith('https:'))
 
-    def search_items(self,query='',kind='',sort='recommended',organization='',platform='',offset=0,limit=10):
+    def search_items(self,query='',kind='',sort='recommended',organization='',platform='',offset=0,limit=3):
         if sort not in {'recommended','realtime','cumulative','newest'}:
             raise SquareError('정렬은 recommended/realtime/cumulative/newest 중 선택하세요.')
         if len(query)>200 or type(offset)is not int or type(limit)is not int or offset<0 or not 1<=limit<=100:
             raise SquareError('검색어는 200자 이내, limit는 1~100이어야 합니다.')
+        if kind.strip().casefold() in {'skill', 'skills', '스킬'}:
+            kind = 'Skill'
+        if not kind and re.fullmatch(r'/[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}', query.strip()):
+            kind = 'Skill'
         return self.client.json('/api/catalog?'+urlencode(dict(q=query,type=kind,sort=sort,orgId=organization,platform=platform,offset=offset,limit=limit)))
 
     def get_item(self,tool_id):
@@ -134,6 +138,12 @@ class Runtime:
         if not isinstance(metadata,dict):
             raise SquareError('등록 metadata JSON 객체가 필요합니다.')
         values=dict(metadata)
+        preview=inspect(source_path,self.settings.roots) if source_path and target=='review' else None
+        declared=(preview.get('metadata',{}) if preview is not None else
+                  zip_metadata(source_path,self.settings.roots) if source_path else {})
+        for key,value in declared.items():
+            if values.get(key) is None or (isinstance(values[key],str) and not values[key].strip()):
+                values[key]=value
         options=self.client.json('/api/catalog/options')
         query={'packageId':values['packageId']} if values.get('packageId') else {'q':values['name']} if values.get('name') else {}
         candidates=self.client.json('/api/publish-targets?'+urlencode(query)).get('items',[])
@@ -145,7 +155,7 @@ class Runtime:
         if target=='review':
             return {'targetSelectionRequired':True,'candidates':candidates,'options':options,'metadata':values,
                     'candidateMatch':candidate_match if candidates else 'none',
-                    'source':inspect(source_path,self.settings.roots) if source_path else None,
+                    'source':preview,
                     'notice':'기존 본인 도구의 새 버전인지 별도 신규 도구인지, 조직·업무·조회 권한을 사용자에게 확인하세요. 이름이 비슷해도 같은 도구로 확정하지 않습니다. 아직 서버에 초안을 보내지 않았습니다.'}
         required=['name','desc','platform','type','guide','orgId','categoryId']
         missing=[key for key in required if not isinstance(values.get(key),str) or not values[key].strip()]
@@ -184,6 +194,8 @@ class Runtime:
         local_id=uuid.uuid4().hex
         if source_path:
             artifact,declaration=package(source_path,values,self.settings.roots,self.settings.state/'publish'/local_id)
+            if declared and (not declaration or any(declaration.get(k)!=v for k,v in declared.items())):
+                raise SquareError('확인하는 동안 ZIP 배포 정보가 바뀌었습니다. 원본을 다시 확인하세요.')
             values['mode']='file'
         elif values.get('mode') not in {'url','command'}:
             raise SquareError('배포할 파일/폴더 또는 URL·명령형 정보를 지정하세요.')

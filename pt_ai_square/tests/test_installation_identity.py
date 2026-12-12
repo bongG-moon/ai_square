@@ -182,6 +182,30 @@ def test_api_persists_names_and_shares_the_contract_across_lists_detail_and_new_
     assert owner.get('/api/bootstrap').json['items'][0]['installationIdentity']['name'] == 'declared-name'
 
 
+def test_command_search_requires_readable_current_skill_before_counts_and_facets(app, monkeypatch):
+    owner, csrf = ready(app)
+    member, _ = ready(app, 'member')
+    tid = publish(owner, csrf, 'Skill', {'SKILL.md': skill('declared-name')}, approval=True)
+
+    def lookup(client, name):
+        result = client.get('/api/catalog', query_string={'q': '/' + name, 'facets': 'organizations'})
+        assert result.status_code == 200
+        data = result.json
+        assert data['total'] == data['facets']['total'] == data['evaluatedCount'] == len(data['items'])
+        return [item['id'] for item in data['items']]
+
+    with monkeypatch.context() as guarded:
+        guarded.setattr(identities, 'artifact_path', lambda *_: pytest.fail('No archive scan for commands'))
+        assert lookup(owner, 'declared-name') == [tid]
+        assert lookup(member, 'declared-name') == []
+        assert lookup(owner, 'declared') == []
+        assert lookup(owner, 'forged-name') == []
+    publish(owner, csrf, 'Skill', {'SKILL.md': skill('new-name')}, tid=tid, revision=1, approval=True)
+    assert lookup(owner, 'declared-name') == []
+    assert lookup(owner, 'new-name') == [tid]
+    assert lookup(member, 'new-name') == []
+
+
 def test_restricted_identity_is_redacted_even_when_other_viewer_warmed_cache(app, monkeypatch):
     owner, csrf = ready(app)
     member, _ = ready(app, 'member')

@@ -26,6 +26,47 @@ function setup(){
 }
 const fresh={likes:3,liked:false,marker:'fresh'};
 
+test('taxonomy selections survive custom lists and renames but cannot drift to a different ID',()=>{
+ const h=setup(),select={value:'첫 항목'};
+ h.context.options=(names,value)=>names.map(n=>n===value?'selected:'+n:n).join('|');
+ const rows=[{name:'첫 항목',id:1,enabled:true},{name:'새 이름',id:2,enabled:true},{name:'기존 분류',id:3,enabled:false}];
+ h.context.populateToolTaxonomy(select,rows,{org:'예전 이름',orgId:2},null,'org');
+ assert.equal(select.innerHTML,'첫 항목|selected:새 이름');
+ h.context.populateToolTaxonomy(select,rows,{category:'새 이름'},null,'category');
+ assert.equal(select.innerHTML,'첫 항목|selected:새 이름');
+ h.context.populateToolTaxonomy(select,rows,{org:'첫 항목',orgId:8},null,'org');
+ assert.match(select.innerHTML,/value="" disabled selected/);
+ assert.doesNotMatch(select.innerHTML,/selected:첫 항목/);
+ const existing={category:'기존 분류',categoryId:3};
+ h.context.populateToolTaxonomy(select,rows,existing,null,'category');
+ assert.match(select.innerHTML,/value="" disabled selected/);
+ h.context.populateToolTaxonomy(select,rows,existing,existing,'category');
+ assert.match(select.innerHTML,/selected:기존 분류/);
+});
+
+test('download refresh updates the open detail without losing the current tab or follow intent',async()=>{
+ const h=setup(),c=h.context,pending=c.detail(1),original=c.$;
+ h.requests.shift().resolve({...fresh,downloads:2,subscribed:false});
+ await pending;
+ const b={dataset:{id:'1',user:'me'},pressed:'false',getAttribute(){return this.pressed;},setAttribute(k,v){this.pressed=v;}};
+ const summary={};
+ c.$=s=>s==='.sq-detail-top [data-action="subscribe"]'?b:s==='.sq-detail-id p'?summary:original(s);
+ c.num=String;c.state.liked=new Set([1]);c.runtime.detailTab='install';
+ h.items[0]={...h.items[0],subscribed:true,downloads:3};
+ c.syncToolSubscription();
+ assert.equal(summary.textContent,'다운로드 3 · 좋아요 4');assert.equal(b.pressed,'true');assert.match(b.innerHTML,/알림 켜짐/);
+ assert.equal(c.runtime.detailTab,'install');assert.equal(h.opened.length,1);
+ h.items[0].subscribed=false;
+ const change=c.actions.subscribe(b);
+ await c.actions.subscribe(b);
+ assert.equal(h.requests.length,1);const write=h.requests.shift();
+ assert.equal(write.method,'PUT');assert.equal(write.body.enabled,false);assert.equal(b.disabled,true);
+ write.resolve({ok:true});await new Promise(setImmediate);
+ h.refreshes.shift().resolve(true);await change;
+ assert.equal(b.disabled,false);assert.equal(b.pressed,'false');assert.match(b.innerHTML,/알림 받기/);
+ c.server.user.id='other';await c.actions.subscribe(b);assert.equal(h.requests.length,0);
+});
+
 test('an authorized detail still opens normally and reports that it rendered',async()=>{
  const h=setup(),pending=h.context.detail(1);
  h.requests.shift().resolve(fresh);

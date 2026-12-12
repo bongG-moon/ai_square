@@ -20,6 +20,17 @@ test('editing the same draft during a pending publish is not discarded',async()=
  const h=setup(),pending=h.context.publish();h.draft.desc='later edit';h.resolve({id:1,version:2});await pending;
  assert.equal(h.runtime.draft.desc,'later edit');assert.equal(h.opened.length,0);
 });
+test('a late success message uses the submitted title and cannot leak to a new account',async()=>{
+ for(const changedAccount of [false,true]){
+  const h=setup(),status={textContent:''};
+  h.context.$=s=>s==='#sq-status'?status:null;
+  const pending=h.context.publish();
+  h.draft.name='아직 작성 중인 새 제목';
+  if(changedAccount)h.context.server.user.id='different';
+  h.resolve({id:1,version:2});await pending;
+  if(changedAccount)assert.equal(status.textContent,'');else assert.match(status.textContent,/^A 게시가 완료되었습니다/);
+ }
+});
 test('new input before the debounce writes the model is preserved',async()=>{
  const h=setup(),pending=h.context.publish();h.runtime.draftChangeSequence=1;
  h.resolve({id:1,version:2});await pending;
@@ -28,6 +39,12 @@ test('new input before the debounce writes the model is preserved',async()=>{
 test('closing the dialog does not reopen it after publishing',async()=>{
  const h=setup(),pending=h.context.publish();h.runtime.detailLoadToken++;h.resolve({id:1,version:2});await pending;
  assert.equal(h.runtime.draft,null);assert.equal(h.opened.length,0);
+});
+test('reopening the exact unchanged draft shows the receipt instead of an inert form',async()=>{
+ const h=setup(),pending=h.context.publish();h.runtime.detailLoadToken++;
+ h.context.registrationVisible=()=>true;
+ h.resolve({id:1,version:2});await pending;
+ assert.equal(h.runtime.draft,null);assert.equal(h.opened.length,1);
 });
 test('current successful publish clears its draft and displays the receipt',async()=>{
  const h=setup(),pending=h.context.publish();h.resolve({id:1,version:2});await pending;

@@ -33,7 +33,7 @@ const Core={
   }catch{return invalid;}
   return '';
  },
- validate:(draft,step)=>{if(step===1){if(Core.tagError(draft.workTags))return Core.tagError(draft.workTags);if(!draft.name.trim())return '도구 이름을 입력해 주세요.';if(!draft.desc.trim())return '어떤 업무를 돕는지 한 줄로 적어 주세요.';if(!draft.owner.trim())return '담당자를 입력해 주세요.';if(draft.visibility==='선택 조직'&&!draft.audience.length)return '공개할 조직을 하나 이상 선택해 주세요.';}if(step===2){if(!draft.guide.trim())return '설치하거나 연결하는 방법을 적어 주세요.';if(draft.mode==='url'){const error=Core.connectionUrlError(draft.url);if(error)return error;}else if(draft.mode==='command'){if(!draft.commandProject?.trim()&&!draft.commandUser?.trim())return '지원하는 설치 범위의 명령어를 하나 이상 적어 주세요.';if([draft.commandProject,draft.commandUser].some(s=>(s||'').length>8000))return '명령어는 범위별 8,000자 이내로 입력하세요.';}else if(!draft.file)return '공유할 파일을 선택해 주세요.';else if(!/\.(zip|axextension|exe|msi|ps1|md)$/i.test(draft.file.name))return 'ZIP, EXE, MSI, PS1, MD 중 하나를 선택해 주세요. 여러 코드 파일은 ZIP으로 묶어 주세요.';}return '';}
+ validate:(draft,step)=>{if(step===1){if(Core.tagError(draft.workTags))return Core.tagError(draft.workTags);if(!draft.name.trim())return '도구 이름을 입력해 주세요.';if(!draft.desc.trim())return '어떤 업무를 돕는지 한 줄로 적어 주세요.';if(!draft.org||!draft.category)return '등록 조직과 업무 분야를 선택해 주세요.';if(!draft.owner.trim())return '담당자를 입력해 주세요.';if(draft.visibility==='선택 조직'&&!draft.audience.length)return '공개할 조직을 하나 이상 선택해 주세요.';}if(step===2){if(!draft.guide.trim())return '설치하거나 연결하는 방법을 적어 주세요.';if(draft.mode==='url'){const error=Core.connectionUrlError(draft.url);if(error)return error;}else if(draft.mode==='command'){if(!draft.commandProject?.trim()&&!draft.commandUser?.trim())return '지원하는 설치 범위의 명령어를 하나 이상 적어 주세요.';if([draft.commandProject,draft.commandUser].some(s=>(s||'').length>8000))return '명령어는 범위별 8,000자 이내로 입력하세요.';}else if(!draft.file)return '공유할 파일을 선택해 주세요.';else if(!/\.(zip|axextension|exe|msi|ps1|md)$/i.test(draft.file.name))return 'ZIP, EXE, MSI, PS1, MD 중 하나를 선택해 주세요. 여러 코드 파일은 ZIP으로 묶어 주세요.';}return '';}
 };
 const items=[];
 const state={route:'home',homeType:'전체',platform:'전체',org:'전체 조직',type:'전체',category:'모든 업무',query:'',sort:'discovery',page:0,rankPage:0,rankMode:'recent',auto:!motion.matches,liked:new Set(),snapshot:0};
@@ -148,7 +148,14 @@ function detail(id,tab='intro'){
  const x=getItem(id);runtime.detailId=x.id;runtime.detailTab=tab;
  const tabs=[['intro','소개'],['connect','설치·연결'],['versions','버전'],['comments','의견']].map(([value,label])=>button('detail-tab',label,'',`data-tab="${value}" aria-pressed="${tab===value}"`)).join('');
  let content='';
- if(tab==='intro')content=`<div class="sq-detail-hero"><h3>${esc(x.name)}.<br>업무의 다음 단계를 더 쉽게.</h3><p>${esc(x.desc)}</p></div><div class="sq-two-col"><dl class="sq-meta"><dt>사용 프로그램</dt><dd>${esc(x.platform)}</dd><dt>공유 유형</dt><dd>${esc(x.type)}</dd><dt>등록 조직</dt><dd>${esc(x.org)}</dd><dt>담당자</dt><dd>${esc(x.owner)}</dd></dl><dl class="sq-meta"><dt>현재 배포</dt><dd>v${x.active} · ${x.updatePaused?'자동 업데이트 보류':'배포 정보 API 제공'}</dd><dt>공개 범위</dt><dd>${esc(x.visibility)}</dd><dt>사용 권한</dt><dd>${x.approval?'담당자 승인 필요':'사내 사용자'}</dd><dt>지원 수준</dt><dd>${esc(x.support)}</dd></dl></div><div class="sq-callout"><strong>사용 예시</strong><br>“${x.category==='제조'?'이번 주 품질 결과에서 달라진 내용을 정리해줘.':x.type==='MCP/Tool'?'관련 문서와 근거를 찾아줘.':'이 자료를 우리 팀 양식에 맞춰 정리해줘.'}”처럼 요청해 보세요. 도구마다 필요한 환경은 설치·연결 탭에서 확인합니다.</div>`;
+ if(tab==='intro'){
+  const first=x.workflow?.steps?.[0],identity=toolInstallationIdentity(x);
+  const request=identity?.kind==='skill'?'/'+identity.name+' 사용하려면 어떤 자료가 필요해?':'“'+x.name+'”을 사용하려면 어떤 자료가 필요해?';
+  const suggestion=x.access!=='approved'?'':first?
+   `<div class="sq-first-use"><strong>첫 단계</strong><span>${esc(first.title)}${first.description?' — '+esc(first.description):''}</span></div>`:
+   `<div class="sq-first-use"><strong>설치 후 이렇게 물어보세요</strong><span>${esc(request)}</span></div>`;
+  content=`<div class="sq-detail-hero"><p class="sq-tool-intro">${esc(x.desc)}</p>${suggestion}</div><div class="sq-two-col"><dl class="sq-meta"><dt>사용 프로그램</dt><dd>${esc(x.platform)}</dd><dt>공유 유형</dt><dd>${esc(x.type)}</dd><dt>등록 조직</dt><dd>${esc(x.org)}</dd><dt>담당자</dt><dd>${esc(x.owner)}</dd></dl><dl class="sq-meta"><dt>현재 배포</dt><dd>v${x.active} · ${x.updatePaused?'자동 업데이트 보류':'배포 정보 API 제공'}</dd><dt>공개 범위</dt><dd>${esc(x.visibility)}</dd><dt>사용 권한</dt><dd>${x.approval?'담당자 승인 필요':'사내 사용자'}</dd><dt>지원 수준</dt><dd>${esc(x.support)}</dd></dl></div>`;
+ }
  if(tab==='intro')content+=`<section class="sq-related-work"><h3>관련 업무</h3>${tagChips(x.workTags)||'<p class="sq-note">등록된 관련 업무가 없습니다.</p>'}</section>`;
  if(tab==='connect'){
   const gated=x.approval&&x.access!=='approved';
@@ -159,12 +166,16 @@ function detail(id,tab='intro'){
   else if(x.mode==='command')content+=commandScopePanel(x,x.versions.find(v=>v.n===x.active));
   else content+=`${button('download-file','파일 다운로드','sq-primary')}<div class="sq-callout">${x.platform==='ChatGPT'?'회사 계정에서 허용된 파일 첨부·지침 활용 방법을 확인하세요. Python 코드와 실행 파일은 ChatGPT에 첨부한다고 자동 설치되지 않습니다.':'파일을 받은 뒤 아래 설치 안내를 따라주세요.'} ${x.platform==='Claude'?'지원되는 Skill과 MCP는 AX Workspace 확장이나 AI SQUARE MCP에서 설치할 수 있습니다. ZIP은 파일 구조와 설치 위치를 먼저 확인하며, 설치 후 실제 사용은 AI에서 확인하세요.':'웹에서는 원본 파일을 제공합니다. 실제 설치나 연결은 사용하는 프로그램에서 진행하세요.'}</div>`;
   }
+  if(!gated&&x.mode==='zip'&&['declared','skill_candidate'].includes(x.installationHint?.method)){
+   const prompt='AI SQUARE에서 “'+x.name+'” (도구 ID '+x.id+') 설치를 준비해 줘. 설치 전에 위치와 변경할 파일을 보여 줘.';
+   content+=`<div class="sq-callout sq-install-prompt"><strong>MCP로 설치하려면</strong><p>AI SQUARE MCP가 연결된 채팅에 이렇게 요청하세요.</p><code>${esc(prompt)}</code><button type="button" class="sq-copy-name" data-action="copy-installation-name" aria-label="설치 요청 복사">요청 복사</button></div>`;
+  }
   if(x.guide)content+=`<div class="sq-callout"><strong>등록자가 제공한 안내</strong><br>${esc(x.guide).replace(/\n/g,'<br>')}</div>`;
   if(x.updatePaused)content+='<div class="sq-callout">현재 배포는 이전 버전으로 복구한 상태입니다. 자동 업데이트 재개 전 점검이 필요합니다.</div>';
  }
  if(tab==='versions')content=`<div class="sq-admin-head"><h3>배포 이력</h3><span class="sq-badge">현재 v${x.active}</span></div><div class="sq-version-list">${x.versions.filter(v=>!v.deleted).map(v=>`<div class="sq-version"><div><strong>v${v.n}</strong> ${v.n===x.active?'<span class="sq-badge blue">현재 배포</span>':v.withdrawn?'<span class="sq-badge">배포 중단</span>':v.n===x.fallback?'<span class="sq-badge">복구용 보관</span>':''}<p>${esc(v.note)} · ${v.size} MB</p></div>${v.withdrawn?'<span class="sq-note">다운로드 중단</span>':button('version-download','이 버전 받기','sq-link',`data-version="${v.n}"`)}</div>`).join('')}</div><div class="sq-callout">사용자는 배포 가능한 이전 버전을 선택할 수 있습니다. 버전 복구·배포 중단·삭제는 등록자 또는 운영자 관리 화면에서 진행합니다.</div>${x.canManage?button('manage-versions','버전 관리 화면 보기'):''}`;
  if(tab==='comments')content=`<h3>함께 개선하는 도구</h3><div>${x.comments.map(c=>`<article class="sq-comment"><strong>${esc(c.author)}</strong><small>${esc(c.kind)}</small><p>${esc(c.text)}</p></article>`).join('')}</div><form id="sq-comment-form" class="sq-comment-form"><label class="sq-field"><span>의견 종류</span><select name="kind"><option>개선 의견</option><option>사용 후기</option><option>오류 제보</option><option>아이디어 제안</option></select></label><label class="sq-field"><span>내용</span><textarea name="comment" required placeholder="어떤 업무에서 어떻게 쓰셨나요?"></textarea></label><button class="sq-primary cursor-interaction">의견 등록</button></form>`;
- openModal(x.name,`${x.type} · ${x.platform}`,`<div class="sq-detail-top"><div class="sq-detail-id"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(x.icon)}</span><div><strong>${esc(x.org)} · ${esc(x.owner)}</strong><p>다운로드 ${num(x.downloads)} · 좋아요 ${num(x.likes+(state.liked.has(x.id)?1:0))}</p></div></div><div class="sq-row-actions">${button('like',icon('heart')+`<span data-like-label>${state.liked.has(x.id)?'좋아요 취소':'좋아요'}</span><span data-like-count>${num(x.likes+(state.liked.has(x.id)?1:0))}</span>`,'sq-secondary sq-detail-like',`type="button" data-id="${x.id}" aria-pressed="${state.liked.has(x.id)}"`)}${button('detail-tab',x.approval&&x.access!=='approved'?'사용 권한 확인':'사용 시작','sq-primary','data-tab="connect"')}</div></div><div class="sq-tabs" aria-label="도구 상세 탭">${tabs}</div>${content}`);
+ openModal(x.name,`${x.type} · ${x.platform}`,`<div class="sq-detail-top"><div class="sq-detail-id"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(x.icon)}</span><div><strong>${esc(x.org)} · ${esc(x.owner)}</strong><p>다운로드 ${num(x.downloads)} · 좋아요 ${num(x.likes+(state.liked.has(x.id)?1:0))}</p></div></div><div class="sq-row-actions">${button('like',icon('heart')+`<span data-like-label>${state.liked.has(x.id)?'좋아요 취소':'좋아요'}</span><span data-like-count>${num(x.likes+(state.liked.has(x.id)?1:0))}</span>`,'sq-secondary sq-detail-like',`type="button" data-id="${x.id}" aria-pressed="${state.liked.has(x.id)}"`)}${tab==='connect'?'':button('detail-tab',x.approval&&x.access!=='approved'?'사용 권한 확인':x.mode==='server'?'연결 방법':x.mode==='command'?'설치 명령어':'설치 및 다운로드','sq-primary','data-tab="connect"')}</div></div><div class="sq-tabs" aria-label="도구 상세 탭">${tabs}</div>${content}`);
 }
 function requestAccess(){const x=getItem(runtime.detailId);openModal('사용 권한 신청',x.name,`<div class="sq-callout">신청 도구: <strong>${esc(x.name)}</strong><br>승인 담당: ${esc(x.org)} · ${esc(x.owner)}</div><form id="sq-access-form"><label class="sq-field"><span>사용 목적</span><textarea name="reason" required placeholder="예: 장비 이력 검토를 위해 관련 매뉴얼을 검색하려고 합니다."></textarea></label><div class="sq-callout">도구 사용 권한과 데이터 접근 권한은 다릅니다. 실제 데이터 범위는 원본 시스템에서 확인합니다.</div><div class="sq-actions">${button('detail','돌아가기','sq-secondary',`data-id="${x.id}"`)}<button class="sq-primary cursor-interaction">신청하기</button></div></form>`);}
 function freshDraft(x){return {name:x?.name||'',desc:x?.desc||'',workTags:(x?.workTags||[]).join(', '),platform:x?.platform||'Claude',type:x?.type||'Skill',org:x?.org||server.user.org,category:x?.category||'공통 업무',owner:x?.owner||server.user.name,visibility:x?.visibility||'전체 공개',audience:[...(x?.audience||[])],approval:x?.approval||false,mode:x?.mode==='command'?'command':x?.mode==='server'?'url':'file',commandProject:x?.versions?.find(v=>v.n===x.active)?.commands?.project||'',commandUser:x?.versions?.find(v=>v.n===x.active)?.commands?.user||'',url:x?.url||'',expectedRevision:x?.revision,file:null,guide:x?.guide||'',changes:'',sample:false,environment:x?.environment||'Windows · Claude Code'};}
@@ -180,11 +191,11 @@ function wizard(){
  openModal(x?'새 버전 등록':'도구 등록',x?`${x.name} · 버전은 자동으로 관리합니다.`:'잘 만든 도구를 동료들과 나눠보세요.',`${steps}<form id="sq-register-form" novalidate>${content}<p id="sq-register-error" class="sq-error" role="alert"></p><div class="sq-actions">${step>1?button('wizard-back','이전'):button('creator-guide','작성 가이드','sq-link')}${step<3?'<button class="sq-primary cursor-interaction">다음</button>':button('publish','게시','sq-primary')}</div></form>`);
 }
 async function publish(){
- if(runtime.publishBusy)return;
+ if(runtime.publishBusy||runtime.registrationChecking)return;
  if(typeof registrationDraftMatchesUser==='function'&&!registrationDraftMatchesUser())throw Error('로그인한 사용자가 바뀌었습니다. 도구 등록을 다시 열어 주세요.');
  const d=runtime.draft;if(!d)return;
  if(typeof saveRegistrationDraft==='function')saveRegistrationDraft();
- const draftOwner=runtime.draftOwner,viewToken=runtime.detailLoadToken,draftSequence=runtime.draftChangeSequence||0;
+ const submittedName=d.name,draftOwner=runtime.draftOwner,viewToken=runtime.detailLoadToken,draftSequence=runtime.draftChangeSequence||0;
  const draftRevision=typeof registrationDraftRevision==='function'?registrationDraftRevision():null;
  const error=packageBlockingError(d)||Core.validate(d,1)||Core.validate(d,2);if(runtime.step!==3||error){if(error)throw Error(error);return;}
  runtime.publishBusy=true;
@@ -244,15 +255,27 @@ async function publish(){
  }
  // Flush any just-typed form input before inspecting/clearing a completed draft.
  if(typeof captureDraft==='function'&&typeof $==='function'&&$('#sq-register-form')&&runtime.draft)captureDraft();
- if(typeof clearRegistrationDraft==='function')clearRegistrationDraft(draftOwner,target,draftRevision);
  const ownsDraft=(runtime.draftChangeSequence||0)===draftSequence&&runtime.draft===d&&runtime.releaseId===target&&runtime.draftOwner===draftOwner&&JSON.stringify({...d,file:undefined,sample:undefined,packageInspection:undefined})===metadata&&(d.mode==='file'?d.file:null)===file;
+ // Navigating back changes the saved step and revision, not the submitted
+ // content. Only this unchanged draft can clear its latest saved revision.
+ const completedRevision=ownsDraft&&typeof registrationDraftRevision==='function'?registrationDraftRevision():draftRevision;
+ if(typeof clearRegistrationDraft==='function')clearRegistrationDraft(draftOwner,target,completedRevision);
  if(ownsDraft)runtime.draft=null;
  if(runtime.publishAttempt===attempt)runtime.publishAttempt=null;
  if(typeof settleRegistrationAttempt==='function')settleRegistrationAttempt(draftOwner,target,attempt.id);
- const stillHere=()=>ownsDraft&&runtime.detailLoadToken===viewToken&&(typeof server==='undefined'||server.user.id===draftOwner);
+ // A reopened, unchanged copy of this exact draft also needs its receipt.
+ // Preserve any other dialog opened before or during the list refresh.
+ const receiptToken=ownsDraft&&typeof registrationVisible==='function'&&registrationVisible()?runtime.detailLoadToken:viewToken;
+ const stillHere=()=>ownsDraft&&runtime.detailLoadToken===receiptToken&&(typeof server==='undefined'||server.user.id===draftOwner);
  if(stillHere())runtime.newId=result.id;
  let refreshNotice='';try{await refresh();}catch{refreshNotice='게시가 완료되었습니다. 목록을 갱신하지 못했으므로 새로고침 후 확인해 주세요.';}
- if(!stillHere()){const status=typeof $==='function'?$('#sq-status'):null;if(status)status.textContent=`${d.name} 게시가 완료되었습니다. 등록 관리에서 확인할 수 있어요.`;return result;}
+ if(!stillHere()){
+  if(typeof server==='undefined'||server.user.id===draftOwner){
+   const status=typeof $==='function'?$('#sq-status'):null;
+   if(status)status.textContent=`${submittedName} 게시가 완료되었습니다. 등록 관리에서 확인할 수 있어요.`;
+  }
+  return result;
+ }
  openModal('공유할 준비가 되었습니다.','게시 완료',`<div class="sq-success"><span class="sq-feature-icon">${icon('check')}</span><h3>${esc(getItem(result.id)?.name||d.name)}</h3><p>v${result.version}을 서버에 저장했습니다.<br>설치·연결 안내와 공개 범위를 확인해 주세요.</p>${refreshNotice?`<p role="status">${refreshNotice}</p>`:''}${result.pending?'<p role="status">게시가 완료되었습니다. 이력·알림은 다음 조회 시 동기화됩니다.</p>':''}${result.packageWarning?`<div class="ws-package"><strong>파일은 게시되었습니다. 배포 정보는 읽지 못했습니다.</strong><p>${esc(result.packageWarning)}</p><p>직접 입력한 등록 정보로 제공됩니다.</p></div>`:''}${result.deploymentUrl?`<div class="ws-package"><strong>도구 ID ${result.id} · 배포 v${result.version}</strong><p>배포 정보에 원본 파일·버전 확인 주소를 연결했습니다.</p><a class="sq-link" href="${esc(result.deploymentUrl)}" download>배포 정보 JSON 받기</a></div>`:''}<div class="sq-actions" style="justify-content:center">${button('published-detail','상세 화면 보기','sq-primary')}${button('manage','등록 도구 관리')}</div></div>`);
  }finally{runtime.publishBusy=false;if(typeof saveRegistrationDraft==='function')saveRegistrationDraft();}
 }
@@ -343,6 +366,7 @@ async function requestAPI(url,method='GET',body,options={}){
  const controller=options.timeoutMs?new AbortController():null;
  const timer=controller?setTimeout(()=>controller.abort(),options.timeoutMs):null;
  try{const headers={'X-CSRF-Token':server.csrf};if(body&&!(body instanceof FormData))headers['Content-Type']='application/json';
+ if(url==='/api/bootstrap' && options.cardsOnly)headers['X-Square-View']='cards';
  let response;
  try{response=await fetch(url,{method,credentials:'same-origin',headers,body:body instanceof FormData?body:body?JSON.stringify(body):undefined,...(controller?{signal:controller.signal}:{})});}
  catch(cause){if(!['TypeError','AbortError'].includes(cause?.name))throw cause;const error=Error('서버 응답을 받지 못했습니다. 연결 상태를 확인해 주세요.');error.code='NETWORK_ERROR';error.uncertain=true;throw error;}
@@ -357,18 +381,26 @@ async function requestAPI(url,method='GET',body,options={}){
 async function refresh(){
  const token=runtime.refreshToken=(runtime.refreshToken||0)+1;let data;
  const notificationToken=runtime.notificationGeneration=(runtime.notificationGeneration||0)+1;
- try{data=await requestAPI('/api/bootstrap');}catch(error){if(token!==runtime.refreshToken)return false;throw error;}
+ const needDetails=()=>['manage','admin'].includes(state.route)||$('#sq-dialog')?.open;
+ try{
+  data=await requestAPI('/api/bootstrap','GET',undefined,{cardsOnly:!needDetails()});
+  // The user may open a dialog or the management list while the cards load.
+  if(data.cardsOnly && token===runtime.refreshToken && needDetails())data=await requestAPI('/api/bootstrap');
+ }catch(error){if(token!==runtime.refreshToken)return false;throw error;}
  // Every caller shares this generation; a slower earlier request cannot overwrite newer data.
  if(token!==runtime.refreshToken)return false;
  // A later inbox read or a confirmed read-mark is authoritative for the badge.
  if(notificationToken!==runtime.notificationGeneration)data={...data,unread:server.unread};
- Object.assign(server,data);items.splice(0,items.length,...data.items.map(x=>({...x,likes:x.likes-(x.liked?1:0)})));state.liked=new Set(data.items.filter(x=>x.liked).map(x=>x.id));
+ Object.assign(server,{cardsOnly:false},data);items.splice(0,items.length,...data.items.map(x=>({...x,likes:x.likes-(x.liked?1:0)})));state.liked=new Set(data.items.filter(x=>x.liked).map(x=>x.id));
  if($('#sq-server-error'))$('#sq-server-error').hidden=true;
  organizations.splice(0,organizations.length,...data.organizations);requests.splice(0,requests.length,...data.requests);Object.assign(policy,data.policy);audit.splice(0,audit.length,...data.audit);
  // renderProfile updates identity changes; keep an unchanged photo node alive.
  if(!$('#sq-session .sq-profile-name'))$('#sq-session').textContent=data.user.name+' · '+data.user.org;
  $('.sq-demo').textContent=data.dataMode==='dummy'?'샘플 데이터 · 조회 전용':data.authMode==='mock'?'SSO 미사용':'SSO 사용';
- $('[data-action=logout]').hidden=data.authMode==='mock';render();return true;
+ $('[data-action=logout]').hidden=data.authMode==='mock';render();
+ // A download refresh replaces item objects but leaves the open dialog intact.
+ if(typeof syncToolSubscription==='function')syncToolSubscription();
+ return true;
 }
 async function mutate(url,method,body,after){
  await requestAPI(url,method,body);
@@ -381,7 +413,9 @@ async function downloadVersion(id,n){
  const v=x.versions.find(v=>v.n===n);if(v?.deleted||v?.withdrawn)throw Error('배포가 중단된 버전입니다.');if(v?.commands&&Object.values(v.commands).some(Boolean)){openModal(`v${n} 명령어 설치`,x.name,commandScopePanel(x,v));return;}if(!v?.filename){if(v?.url)openModal(`v${n} 연결 안내`,x.name,`<div class="sq-callout"><a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(v.url)}</a></div><p class="sq-note">이 버전에 저장된 연결 주소입니다. 원격 서버 프로그램의 버전을 되돌리는 기능은 아닙니다.</p>`);else detail(id,'connect');return;}
  // HEAD checks access without counting an event; browser streams the GET to disk.
  const check=await fetch(`/download/${id}/${n}`,{method:'HEAD'});if(!check.ok)throw Error('파일을 받을 수 없습니다. 권한 또는 배포 상태를 확인해 주세요.');
- const a=document.createElement('a');a.href=`/download/${id}/${n}`;a.download=v.filename;document.body.append(a);a.click();a.remove();setTimeout(()=>refresh().catch(showError),1500);
+ const a=document.createElement('a');a.href=`/download/${id}/${n}`;a.download=v.filename;document.body.append(a);a.click();a.remove();
+ const user=server.user.id;
+ setTimeout(()=>{if(server.user.id===user)refresh().catch(showError);},1500);
 }
 function setLikeBusy(id,busy){$$(`[data-action="like"][data-id="${id}"]`).forEach(control=>{control.disabled=busy;if(busy)control.setAttribute('aria-busy','true');else control.removeAttribute('aria-busy');});}
 function applyLikeResult(id,liked,count){
@@ -626,7 +660,7 @@ render=function(){
  $('#ws-admin-nav').hidden=server.user.role!=='admin';
  renderUnreadCount();
  if(special){
-  const labels={manage:['내가 나눈 노하우.','동료의 피드백으로 더 나은 도구로.'],admin:['함께 쓰는 공간을 가꾸세요.','좋은 공유가 이어질 수 있도록.'],ideas:['작은 불편함도 좋은 시작.','함께 만들고 싶은 도구를 이야기하세요.'],ax:['AX Workspace.','업무를 연결하는 시작.'],'immersion-room':['AI 몰입룸.','함께 배우고, 깊이 몰입하는 시간.']};
+  const labels={manage:['내가 나눈 노하우.','동료의 피드백으로 더 나은 도구로.'],admin:['관리자',''],ideas:['작은 불편함도 좋은 시작.','함께 만들고 싶은 도구를 이야기하세요.'],ax:['AX Workspace.','업무를 연결하는 시작.'],'immersion-room':['AI 몰입룸.','함께 배우고, 깊이 몰입하는 시간.']};
   setPageHeading(...labels[state.route],true);renderWorkspace();
  }
  enhanceSelects();
@@ -641,6 +675,15 @@ actions['close-dialog']=closeModal;
 // Escape's cancel event is synchronous. A queued close event could otherwise cancel
 // a newly requested detail after a deliberate close-and-open sequence.
 $('#sq-dialog').addEventListener('cancel',()=>{activeDetailView=null;invalidateDetailLoad();});
+function populateToolTaxonomy(select,rows,source,previous,key){
+ // Base markup can omit custom categories and other organizations. Reading
+ // select.value at that point would silently substitute the first option.
+ const allowed=rows.filter(row=>!row.deletionPending&&(row.enabled||previous?.[key+'Id']===row.id));
+ const id=source?.[key+'Id'],name=source?.[key];
+ const selected=allowed.find(row=>id?row.id===id:row.name===name);
+ const placeholder=key==='org'?'등록 조직을 선택해 주세요.':'업무 분야를 선택해 주세요.';
+ select.innerHTML=(selected?'':`<option value="" disabled selected>${placeholder}</option>`)+options(allowed.map(row=>row.name),selected?.name);
+}
 function decorateForms(){
  const form=$('#sq-register-form')||$('#sq-edit-tool-form');if(!form)return;
  const editing=form.id==='sq-edit-tool-form'?getItem(runtime.detailId):null;
@@ -658,10 +701,11 @@ function decorateForms(){
  }
  form.querySelector('[name=visibility]')?.closest('label')?.remove();$('#sq-audience')?.remove();
  const audience=form.querySelector('[name=audience]');audience?.closest('.sq-field')?.remove();
- const org=form.querySelector('[name=org]');if(org){const old=editing?.org??org.value;org.innerHTML=options(organizations.filter(o=>o.enabled||o.name===old).map(o=>o.name),old);}
+ const previous=editing||(runtime.releaseId?getItem(runtime.releaseId):null);
+ const org=form.querySelector('[name=org]');if(org)populateToolTaxonomy(org,organizations,editing||runtime.draft,previous,'org');
  let cat=form.querySelector('[name=category]');
- if(!cat&&form.id==='sq-edit-tool-form'){const label=document.createElement('label');label.className='sq-field';label.innerHTML='<span>업무 분야</span><select name="category"></select>';form.querySelector('.sq-form-grid').append(label);cat=label.querySelector('select');cat.dataset.previous=getItem(runtime.detailId).category;}
- if(cat){const old=cat.dataset.previous||cat.value;cat.innerHTML=options((server.categories||[]).filter(c=>c.enabled||c.name===old).map(c=>c.name),old);}
+ if(!cat&&form.id==='sq-edit-tool-form'){const label=document.createElement('label');label.className='sq-field';label.innerHTML='<span>업무 분야</span><select name="category"></select>';form.querySelector('.sq-form-grid').append(label);cat=label.querySelector('select');}
+ if(cat)populateToolTaxonomy(cat,server.categories||[],editing||runtime.draft,previous,'category');
  const approval=form.querySelector('[name=approval]');
  if(approval){
   const checked=approval.type==='checkbox'?approval.checked:approval.value==='true';
@@ -704,6 +748,11 @@ $('#sq-dialog').addEventListener('close',()=>closePicker());
 
 manage=function(tab='tools'){work.tab=tab;const adminTab=['storage','activity','taxonomy','orgs','admins'].includes(tab);work.scope=adminTab?'all':'mine';if($('#sq-dialog').open)closeModal();navigate(adminTab?'admin':'manage');};
 function managementItems(){return items.filter(x=>work.scope==='all'||x.ownerId===server.user.id);}
+function managementDeleteAction(x,isAdmin){
+ const label=esc(x.name);
+ if(!isAdmin)return button('delete-tool',icon('trash-2'),'sq-icon ws-danger',`data-id="${x.id}" aria-label="${label} 삭제"`);
+ return `<details class="ws-row-more" name="ws-admin-more"><summary aria-label="${label} 추가 작업" title="추가 작업"><span aria-hidden="true">•••</span></summary>${button('delete-tool',icon('trash-2')+'휴지통으로 이동','sq-secondary ws-danger',`type="button" data-id="${x.id}" aria-label="${label} 휴지통으로 이동"`)}</details>`;
+}
 function adminToolsFilters(){return work.toolsFilters||(work.toolsFilters={query:'',org:'',type:'',visibility:''});}
 function adminToolsDraft(){return work.toolsFilterDraft||(work.toolsFilterDraft={...adminToolsFilters()});}
 function adminToolsFiltersActive(){return Object.values(adminToolsFilters()).some(value=>String(value||'').trim());}
@@ -779,6 +828,7 @@ function deletionJobsPanel(){
  const jobs=(work.deletionJobs||[]).filter(j=>j.kind==='idea'||!items.some(x=>x.id===j.entityId&&x.purgePending));
  return jobs.length?`<div class="ws-panel-head"><div><h2>마무리가 필요한 삭제</h2><p>파일이나 데이터 정리를 완료하지 못한 항목입니다. 다시 시도하면 남은 부분부터 처리합니다.</p></div></div><div class="ws-list">${jobs.map(j=>`<div class="ws-row"><span class="ws-avatar">${icon('refresh-cw')}</span><div class="ws-row-main"><strong>${j.kind==='idea'?'기능 요청':'등록 기능'} #${j.entityId}</strong><p>${dated(j.created)} · 삭제 처리 중</p></div>${button('retry-deletion','삭제 다시 시도','sq-secondary ws-danger',`data-job="${esc(j.id)}"`)}</div>`).join('')}</div>`:'';
 }
+actions['reload-management']=()=>{work.loadFailed=false;renderWorkspace();};
 function renderWorkspace(){
  const query=$('#ws-admin-tools-query');
  const queryFocus=adminToolsVisible()&&query?.matches?.(':focus')?{start:query.selectionStart,end:query.selectionEnd,direction:query.selectionDirection}:null;
@@ -787,15 +837,26 @@ function renderWorkspace(){
  if(state.route==='ideas'){renderIdeas();return;}
  if(state.route==='ax'){renderAxWorkspace();return;}
  const isAdmin=state.route==='admin';work.scope=isAdmin?'all':'mine';
+ if(server.cardsOnly){
+  workspace.innerHTML=work.loadFailed?button('reload-management','관리 목록 다시 불러오기'):'<p role="status">등록 정보와 버전 이력을 불러오는 중입니다.</p>';
+  if(!work.loadingCatalog&&!work.loadFailed){
+   work.loadingCatalog=true;
+   refresh().catch(error=>{
+    if(['admin','manage'].includes(state.route)){work.loadFailed=true;renderWorkspace();showError(error);}
+   }).finally(()=>{work.loadingCatalog=false;});
+  }
+  return;
+ }
+ work.loadFailed=false;
  const tabs=isAdmin?[['tools','전체 기능'],['trash','휴지통'],['requests','권한 관리'],['taxonomy','조직·업무'],['admins','관리자 설정'],['storage','저장 공간'],['activity','사용 이력'],['room-admin','몰입룸 신청']]:[['tools','내 등록 기능'],['contributions','내 기여도'],['trash','휴지통'],['requests','권한 관리'],['feedback','피드백']];
  if(!tabs.some(t=>t[0]===work.tab))work.tab='tools';
  const list=managementItems();const pending=requests.filter(r=>r.status==='대기'&&(isAdmin||r.ownerId===server.user.id)).length;
- let html=`<div class="ws-summary${isAdmin?' ws-admin-summary':''}"><div><span>공유한 기능</span><strong>${list.filter(x=>!x.deleted).length}<small>개</small></strong></div><div><span>승인 대기</span><strong>${pending}<small>건</small></strong></div><div><span>새로운 피드백</span><strong>${list.reduce((n,x)=>n+x.comments.filter(c=>c.status==='접수').length,0)}<small>건</small></strong></div><div class="ws-summary-action">${button('register',icon('plus')+' 기능 등록','sq-primary')}</div></div><div class="ws-surface${isAdmin?' ws-admin-surface':''}"><div class="sq-tabs ws-tabs">${tabs.map(([id,label])=>button('workspace-tab',label,'',`data-tab="${id}" aria-pressed="${work.tab===id}"`)).join('')}</div>`;
+ let html=`<div class="ws-summary${isAdmin?' ws-admin-summary':''}"><div><span>공유한 기능</span><strong>${list.filter(x=>!x.deleted).length}<small>개</small></strong></div><div><span>승인 대기</span><strong>${pending}<small>건</small></strong></div><div><span>새로운 피드백</span><strong>${list.reduce((n,x)=>n+x.comments.filter(c=>c.status==='접수').length,0)}<small>건</small></strong></div>${isAdmin?'':`<div class="ws-summary-action">${button('register',icon('plus')+' 기능 등록','sq-primary')}</div>`}</div><div class="ws-surface${isAdmin?' ws-admin-surface':''}"><div class="sq-tabs ws-tabs">${tabs.map(([id,label])=>button('workspace-tab',label,'',`data-tab="${id}" aria-pressed="${work.tab===id}"`)).join('')}</div>`;
  if(work.tab==='tools'||work.tab==='trash'){
   const trash=work.tab==='trash',rows=list.filter(x=>!!x.deleted===trash);
   const filteredRows=isAdmin&&!trash?adminToolMatches(rows):rows;
   const page=isAdmin&&!trash?adminToolsPage(filteredRows):null,visibleRows=page?page.rows:rows;
-  html+=`<div class="ws-panel-head"><div><h2 ${page?'id="ws-admin-tools-heading" tabindex="-1"':''}>${trash?'휴지통':isAdmin?'전체 등록 기능':'내가 공유한 기능'}</h2><p>${trash?'복원하면 다시 사용할 수 있습니다. 영구 삭제하면 파일과 관련 기록은 제거되지만, 그동안의 기여도는 유지됩니다.':'등록 정보와 배포 버전, 조회 권한을 관리하세요.'}</p></div>${page?adminToolsPageSize():trash?badge(rows.length+'개'):''}</div>${page?adminToolsFilterForm(rows,filteredRows.length):''}<div class="ws-list" ${page?'id="ws-admin-tool-list"':''}>${visibleRows.map(x=>`<article class="ws-row"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(trash?'trash-2':x.icon)}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${esc(x.org)} · ${esc(x.type)} · v${x.active}${isAdmin?' · '+esc(x.owner):''}</p>${x.purgePending?'<p class="ws-message">영구 삭제 처리 중입니다. 완료되지 않았다면 다시 시도해 주세요.</p>':''}</div>${badge(x.purgePending?'삭제 처리 중':trash?'휴지통':x.approval?'승인 후 조회':'전체 공개')}<div class="sq-row-actions">${trash?`${x.purgePending?'':button('restore-tool','복원','sq-link',`data-id="${x.id}"`)}${isAdmin?button('purge-tool',x.purgePending?'삭제 다시 시도':'영구 삭제','sq-secondary ws-danger',`data-id="${x.id}"`):''}`:`${button('edit-tool','수정','sq-link',`data-id="${x.id}"`)}${button('manage-versions','버전','sq-link',`data-id="${x.id}"`)}${button('grant-users','권한','sq-link',`data-id="${x.id}"`)}${isAdmin?recommendationAdminControl(x):''}${button('delete-tool',icon('trash-2'),'sq-icon ws-danger',`data-id="${x.id}" aria-label="${esc(x.name)} 삭제"`)}`}</div></article>`).join('')||blank(trash?'trash-2':page&&adminToolsFiltersActive()?'search':'package-open',trash?'휴지통이 비어 있습니다.':page&&adminToolsFiltersActive()?'조건에 맞는 기능이 없습니다.':'아직 등록한 기능이 없습니다.',trash?'휴지통으로 이동한 기능을 여기서 복원하거나 정리할 수 있습니다.':page&&adminToolsFiltersActive()?'검색어를 줄이거나 필터를 바꿔보세요. 초기화를 누르면 전체 목록으로 돌아갑니다.':'잘 만든 도구를 동료들과 공유해 보세요.')}</div>`;
+  html+=`<div class="ws-panel-head"><div><h2 ${page?'id="ws-admin-tools-heading" tabindex="-1"':''}>${trash?'휴지통':isAdmin?'전체 등록 기능':'내가 공유한 기능'}</h2><p>${trash?'복원하면 다시 사용할 수 있습니다. 영구 삭제하면 파일과 관련 기록은 제거되지만, 그동안의 기여도는 유지됩니다.':'등록 정보와 배포 버전, 조회 권한을 관리하세요.'}</p></div>${page?adminToolsPageSize():trash?badge(rows.length+'개'):''}</div>${page?adminToolsFilterForm(rows,filteredRows.length):''}<div class="ws-list" ${page?'id="ws-admin-tool-list"':''}>${visibleRows.map(x=>`<article class="ws-row"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(trash?'trash-2':x.icon)}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${esc(x.org)} · ${esc(x.type)} · v${x.active}${isAdmin?' · '+esc(x.owner):''}</p>${x.purgePending?'<p class="ws-message">영구 삭제 처리 중입니다. 완료되지 않았다면 다시 시도해 주세요.</p>':''}</div>${badge(x.purgePending?'삭제 처리 중':trash?'휴지통':x.approval?'승인 후 조회':'전체 공개')}<div class="sq-row-actions">${trash?`${x.purgePending?'':button('restore-tool','복원','sq-link',`data-id="${x.id}"`)}${isAdmin?button('purge-tool',x.purgePending?'삭제 다시 시도':'영구 삭제','sq-secondary ws-danger',`data-id="${x.id}"`):''}`:`${button('edit-tool','수정','sq-link',`data-id="${x.id}"`)}${button('manage-versions','버전','sq-link',`data-id="${x.id}"`)}${button('grant-users','권한','sq-link',`data-id="${x.id}"`)}${isAdmin?recommendationAdminControl(x):''}${managementDeleteAction(x,isAdmin)}`}</div></article>`).join('')||blank(trash?'trash-2':page&&adminToolsFiltersActive()?'search':'package-open',trash?'휴지통이 비어 있습니다.':page&&adminToolsFiltersActive()?'조건에 맞는 기능이 없습니다.':'아직 등록한 기능이 없습니다.',trash?'휴지통으로 이동한 기능을 여기서 복원하거나 정리할 수 있습니다.':page&&adminToolsFiltersActive()?'검색어를 줄이거나 필터를 바꿔보세요. 초기화를 누르면 전체 목록으로 돌아갑니다.':'잘 만든 도구를 동료들과 공유해 보세요.')}</div>`;
   if(page)html+=adminToolsPagination(page);
  }
 
@@ -821,6 +882,38 @@ function renderWorkspace(){
 }
 function taxonomyPanel(){return `<div class="ws-panel-head"><div><h2>조직과 업무 분류</h2><p>검색과 등록 화면의 분류를 관리합니다. 사용 중인 분류는 다른 항목으로 이관한 뒤 삭제할 수 있습니다.</p></div>${button('taxonomy-mappings',icon('arrow-right-left')+' 조직 매핑 관리','sq-secondary','type="button"')}</div><div class="ws-taxonomy">${[['organization','조직',organizations],['category','업무',server.categories||[]]].map(([kind,label,rows])=>`<section><div class="ws-panel-head"><h3>${label}</h3>${button('taxonomy-edit',icon('plus')+' 추가','sq-link',`data-kind="${kind}"`)}</div>${rows.map(x=>`<div class="ws-row"><span class="ws-order">${x.order}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${x.deletionPending?'삭제 처리 중':x.enabled?'선택 가능':'사용 중지 / 기존 기록 유지'}</p></div><div class="ws-taxonomy-actions">${button('taxonomy-edit',icon('pencil'),'sq-icon',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 수정" ${x.deletionPending?'disabled':''}`)}${button('taxonomy-delete',icon(x.deletionPending?'refresh-cw':'trash-2')+(x.deletionPending?' 마무리':' 삭제'),'sq-secondary ws-danger',`data-kind="${kind}" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 삭제"`)}</div></div>`).join('')}</section>`).join('')}</div>`;}
 
+function toolSubscriptionLabel(enabled){return icon(enabled?'bell-ring':'bell')+(enabled?'업데이트 알림 켜짐':'업데이트 알림 받기');}
+function syncToolSubscription(){
+ if(!activeDetailView||!$('#sq-dialog')?.open||runtime.detailId!==activeDetailView)return;
+ const x=getItem(activeDetailView),b=$('.sq-detail-top [data-action="subscribe"]');
+ if(!x||!b||x.id!==Number(b.dataset.id)||b.dataset.user!==String(server.user.id))return;
+ const summary=$('.sq-detail-id p');
+ if(summary)summary.textContent=`다운로드 ${num(x.downloads)} · 좋아요 ${num(x.likes+(state.liked.has(x.id)?1:0))}`;
+ if(runtime.subscriptionWrites?.has(x.id))return;
+ const enabled=x.subscribed===true;
+ if(b.getAttribute('aria-pressed')===String(enabled))return;
+ b.setAttribute('aria-pressed',String(enabled));b.innerHTML=toolSubscriptionLabel(enabled);mountIcons();
+}
+async function toggleToolSubscription(b){
+ const x=getItem(b.dataset.id),pending=runtime.subscriptionWrites||(runtime.subscriptionWrites=new Set());
+ const user=server.user.id;
+ if(!x||pending.has(x.id)||b.dataset.user!=null&&b.dataset.user!==String(user))return;
+ // Send exactly what was offered on screen even if a download or another tab
+ // changed the server state between rendering the button and the click.
+ const enabled=b.getAttribute?.('aria-pressed')!=='true';
+ pending.add(x.id);b.disabled=true;
+ try{
+  const response=await requestAPI(`/api/tools/${x.id}/subscription`,'PUT',{enabled});
+  if(response.ok!==true)throw Error('알림 설정을 확인하지 못했습니다. 다시 시도해 주세요.');
+  if(server.user.id!==user)return;
+  const current=getItem(x.id);if(current)current.subscribed=enabled;
+  runtime.subscriptionRevision=(runtime.subscriptionRevision||0)+1;
+  await afterWorkspaceSave(()=>refresh());
+ }finally{
+  pending.delete(x.id);b.disabled=false;
+  if(user===server.user.id)syncToolSubscription();
+ }
+}
 function renderDetailViews(x){
  const summary=$('.sq-detail-id p');if(!summary)return;
  let counter=$('.sq-detail-view-count');
@@ -838,6 +931,7 @@ function recordDetailView(x){
  }).catch(()=>{});
 }
 detail=async function(id,tab='intro'){
+ const subscriptionRevision=runtime.subscriptionRevision;
  const openingView=activeDetailView!==Number(id)||!$('#sq-dialog').open;
  const requested=getItem(id);
  if(!requested)throw Error('이 기능은 삭제되었거나 더 이상 사용할 수 없습니다.');
@@ -861,12 +955,13 @@ detail=async function(id,tab='intro'){
  if(!x||x.deleted)return false;
  if(x!==requested&&x.approval&&x.access!=='approved'){lockedDetail(x);return false;}
  if(x.revision>fresh.revision)throw Error('도구 정보가 변경되었습니다. 상세를 다시 열어 주세요.');
+ if(subscriptionRevision!==runtime.subscriptionRevision)fresh.subscribed=x.subscribed;
  Object.assign(x,fresh,{likes:fresh.likes-(fresh.liked?1:0)});
  originalDetail(id,tab);
  activeDetailView=x.id;renderDetailViews(x);
  if(openingView&&server.dataMode!=='dummy')recordDetailView(x);
  deploymentLinks(x,tab);
- $('.sq-detail-top .sq-row-actions')?.insertAdjacentHTML('afterbegin',button('subscribe',icon(x.subscribed?'bell-ring':'bell')+(x.subscribed?'업데이트 알림 켜짐':'업데이트 알림 받기'),'sq-secondary',`data-id="${x.id}" aria-pressed="${x.subscribed}"`));
+ $('.sq-detail-top .sq-row-actions')?.insertAdjacentHTML('afterbegin',button('subscribe',toolSubscriptionLabel(x.subscribed),'sq-secondary',`data-id="${x.id}" data-user="${esc(server.user.id)}" aria-pressed="${x.subscribed===true}"`));
  if(tab==='comments'){
   const tabs=$('#sq-dialog-body .sq-tabs');while(tabs.nextElementSibling)tabs.nextElementSibling.remove();
   tabs.insertAdjacentHTML('afterend',`<div class="ws-feedback-list">${x.comments.map(c=>`<article class="ws-feedback"><div class="ws-feedback-head"><div><strong>${esc(c.author)}</strong><small>${dated(c.created)} · ${esc(c.kind)}</small></div>${badge(c.status)}</div><p>${esc(c.text)}</p>${c.replies.map(r=>`<div class="ws-reply"><strong>${esc(r.author)}</strong><small>${dated(r.created)} · ${esc(r.status||'답변')}</small><p>${esc(r.text||'처리 상태를 변경했습니다.')}</p></div>`).join('')}${x.canManage||c.user===server.user.id?button('feedback-reply','답변·상태 변경','sq-link',`data-id="${c.id}"`):''}</article>`).join('')||blank('message-circle','첫 번째 의견을 남겨주세요.','사용 경험이나 개선할 점을 나눠주세요.')}</div><form id="sq-comment-form" class="ws-compose"><label class="sq-field"><span>피드백 종류</span><select name="kind">${options(['개선 의견','사용 후기','오류 제보','아이디어 제안'],'개선 의견')}</select></label><label class="sq-field"><span>의견</span><textarea name="comment" required maxlength="4000" placeholder="사용해 보니 어떤 점이 좋았나요? 개선이 필요한 부분도 알려주세요."></textarea></label><div class="sq-actions"><button class="sq-primary">피드백 등록</button></div></form>`);
@@ -1014,7 +1109,7 @@ Object.assign(actions,{
  'idea-claim':b=>ask('이 요청의 개발을 맡으시겠어요?','내 이름이 개발 담당자로 표시되고 요청자에게 알림이 전달됩니다.',async()=>{await requestAPI(`/api/ideas/${b.dataset.id}`,'PATCH',{claim:true,expectedRevision:work.idea.revision});await afterWorkspaceSave(()=>ideaDetail(b.dataset.id));},'제가 구현할게요'),
  'feedback-open':b=>detail(b.dataset.id,'comments'),
  'feedback-reply':b=>{const x=getItem(runtime.detailId),c=x.comments.find(c=>c.id===+b.dataset.id);work.feedback=c;openModal('피드백에 답변하기',x.name,`<div class="sq-callout"><strong>${esc(c.author)}</strong><br>${esc(c.text)}</div><form data-work-form="feedback"><label class="sq-field"><span>답변</span><textarea name="text" maxlength="4000" placeholder="검토 결과나 진행 상황을 알려주세요."></textarea></label>${x.canManage?`<label class="sq-field"><span>처리 상태</span><select name="status">${options(['접수','검토 중','반영 중','반영 완료','보류'],c.status)}</select></label>`:''}<div class="sq-actions"><button class="sq-primary">답변 저장</button></div></form>`);},
- 'subscribe':async b=>{const x=getItem(b.dataset.id);await requestAPI(`/api/tools/${x.id}/subscription`,'PUT',{enabled:!x.subscribed});await afterWorkspaceSave(()=>detail(x.id,runtime.detailTab));},
+ 'subscribe':b=>toggleToolSubscription(b),
  'delete-tool':b=>{const x=getItem(b.dataset.id);ask('이 기능을 휴지통으로 이동할까요?',x.name+' — 목록과 다운로드가 중단됩니다. 등록자와 관리자가 복원할 수 있으며, 그동안의 기여도는 유지됩니다.',async()=>{await requestAPI(`/api/tools/${x.id}`,'DELETE',{expectedRevision:x.revision});await afterWorkspaceSave(()=>refresh());},'휴지통으로 이동');},
  'restore-tool':async b=>{const x=getItem(b.dataset.id);await requestAPI(`/api/tools/${x.id}/restore`,'POST',{expectedRevision:x.revision});closeModal();await afterWorkspaceSave(()=>refresh());},
  'retry-deletion':b=>{const job=(work.deletionJobs||[]).find(j=>j.id===b.dataset.job);if(server.user.role!=='admin'||!job)return;ask('남은 삭제 작업을 마무리할까요?','이미 시작한 영구 삭제를 이어서 처리합니다. 복원할 수 없습니다.',async()=>{const result=await requestAPI(job.kind==='idea'?`/api/ideas/${job.entityId}`:`/api/tools/${job.entityId}/purge`,job.kind==='idea'?'DELETE':'POST',{expectedRevision:job.revision});await afterWorkspaceSave(async()=>{await refresh();await loadDeletionJobs();if(state.route==='admin')renderWorkspace();});announce(result.pending&&!result.deleted?'아직 정리하지 못한 항목이 있습니다. 잠시 후 다시 시도해 주세요.':'삭제를 완료했습니다.');},'삭제 마무리');},
@@ -1282,6 +1377,23 @@ root.addEventListener('input',event=>{
 // Keep the catalog organization choices on one line and put overflow in a
 // searchable popover outside the scrolling filter element.
 const orgFilterToolbar=$('.sq-toolbar'),orgFilterTabs=$('#sq-filter-tabs');
+const compactFilters=document.createElement('button');
+compactFilters.type='button';
+compactFilters.className='sq-compact-filters';
+compactFilters.setAttribute('aria-controls','sq-filter-tabs sq-types sq-category sq-sort');
+compactFilters.setAttribute('aria-expanded','false');
+orgFilterToolbar.append(compactFilters);
+function updateCompactFilters(){
+ const selected=[state.org!=='전체 조직'&&state.org,state.type!=='전체'&&state.type,
+                 state.category!=='모든 업무'&&state.category].filter(Boolean);
+ const expanded=orgFilterToolbar.classList.contains('filters-expanded');
+ compactFilters.textContent=(expanded?'필터 접기':'필터 열기')+(selected.length?'  /  '+selected.join(', '):'');
+ compactFilters.setAttribute('aria-expanded',String(expanded));
+}
+compactFilters.addEventListener('click',()=>{
+ orgFilterToolbar.classList.toggle('filters-expanded');
+ closeOrgMore();updateCompactFilters();scheduleOrgFilter();
+});
 const orgFilterGroup=document.createElement('div');
 orgFilterGroup.className='sq-org-filter-group';
 orgFilterTabs.before(orgFilterGroup);
@@ -1367,6 +1479,7 @@ function fitOrgFilter(){
  positionOrgMore();
 }
 function scheduleOrgFilter(){
+ updateCompactFilters();
  if(orgFilterFrame)cancelAnimationFrame(orgFilterFrame);
  orgFilterFrame=requestAnimationFrame(fitOrgFilter);
 }
@@ -1457,7 +1570,8 @@ function drawSharedCatalog(){
  }
  const result=catalogSearch.result,available=Math.min(result.total,result.evaluatedCount),count=Math.max(1,Math.ceil(available/12));
  label.textContent=`“${state.query}” 검색 결과 ${num(result.total)}개`;
- const warning=result.warning?`<p class="sq-callout" role="status">${esc(result.warning)}</p>`:'';
+ const hints=[result.warning,result.total?result.queryInterpretation?.hint:''].filter(Boolean);
+ const warning=hints.map(text=>`<p class="sq-callout sq-search-hint" role="status">${esc(text)}</p>`).join('');
  list.innerHTML=warning+(result.items.map(row=>card(catalogSummary(row))).join('')||catalogEmpty());
  if(count>1)pages.innerHTML=`${button('catalog-prev',icon('chevron-left'),'sq-icon',state.page===0?'disabled aria-label="이전 페이지"':'aria-label="이전 페이지"')}<span>${state.page+1} / ${count}</span>${button('catalog-next',icon('chevron-right'),'sq-icon',result.nextOffset===null?'disabled aria-label="다음 페이지"':'aria-label="다음 페이지"')}`;
  revealElements();
@@ -1583,11 +1697,15 @@ function packagePanel(d){
  const p=d.packageInspection;if(!p)return '';
  if(p.state==='loading')return '<div class="ws-package" role="status"><strong>배포 정보를 확인하고 있습니다.</strong><p>파일을 임시 전송하여 확인합니다. 게시 전에는 보관하지 않습니다.</p></div>';
  if(p.state==='error')return `<div class="ws-package is-error" role="alert"><strong>배포 정보를 읽지 못했습니다.</strong><p>${esc(p.error)}</p><p>입력 항목을 직접 작성하면 그대로 게시할 수 있습니다. 게시 시 기본 파일 검사는 다시 진행합니다.</p><button type="button" class="sq-link" data-package-retry>다시 검사</button></div>`;
- if(!p.result.recognized)return `<div class="ws-package"><strong>${p.result.warning?'배포 정보를 읽지 못했습니다':'일반 파일 등록'}</strong><p>${esc(p.result.warning||p.result.notice)}</p><p>이름·유형·설치 안내를 직접 입력하고 게시하세요.</p></div>`;
+ const preview=p.result.skillInstallPreview;
+ const manual=runtime.releaseId&&getItem(runtime.releaseId)?.installProfile?.kind==='manual';
+ const skillHint=preview&&(p.result.recognized||(d.type==='Skill'&&d.platform==='Claude'))?
+  `<p class="ws-skill-preview"><strong>설치 스킬명</strong> <code>${esc(preview.name)}</code><br>${manual?'기존 수동 설치 설정을 유지합니다.':'등록 후 AI SQUARE MCP에서 설치 가능 여부와 위치를 확인하세요.'}</p>`:'';
+ if(!p.result.recognized)return `<div class="ws-package"><strong>${p.result.warning?'배포 정보를 읽지 못했습니다':'일반 파일 등록'}</strong><p>${esc(p.result.warning||p.result.notice)}</p><p>이름·유형·설치 안내를 직접 입력하고 게시하세요.</p>${skillHint}</div>`;
  const info=p.result.package;
  const difference=packageIdentityDifference(d);
  const identityNotice=difference?`<div class="ws-package-facts" role="status"><strong>기존 도구의 새 버전으로 연결됩니다.</strong><span>유지할 플랫폼 packageId <b>${esc(difference.packageId)}</b></span><span>새 파일의 원본 packageId <b>${esc(difference.received)}</b></span><small>파일의 식별자가 달라도 게시할 수 있습니다. 원본 ZIP은 그대로 보관합니다.</small></div>`:'';
- return `<div class="ws-package"><div class="ws-package-heading">${icon('file-check-2')}<strong>배포 정보 확인 완료</strong><span class="ws-badge">${esc(info.type)}</span></div><p>${esc(info.name)} · ${esc(info.platform)}</p><small>필수 파일 확인 · 원본 그대로 배포 · 실행 검증 제외</small>${identityNotice}${info.workflow?.steps?.length?`<p>동작 흐름 ${info.workflow.steps.length}단계가 상세 화면에 함께 표시됩니다.</p>`:''}<div class="ws-package-facts"><span>파일의 원본 packageId <b>${esc(info.packageId||'')}</b></span><span>시작 파일 <b>${esc(info.entryPoint)}</b></span><span>필요 환경 <b>${esc(info.requirements.join(' · ')||'별도 기재 없음')}</b></span></div><button type="button" class="sq-link" data-package-apply>${p.applied?'배포 정보 다시 적용':'배포 정보를 입력란에 적용'}</button><small>이름·소개·유형·설치 안내 등이 바뀝니다. 조직·업무 분야·담당자·조회 권한은 유지됩니다.</small></div>`;
+ return `<div class="ws-package"><div class="ws-package-heading">${icon('file-check-2')}<strong>배포 정보 확인 완료</strong><span class="ws-badge">${esc(info.type)}</span></div><p>${esc(info.name)} · ${esc(info.platform)}</p><small>필수 파일 확인 · 원본 그대로 배포 · 실행 검증 제외</small>${skillHint}${identityNotice}${info.workflow?.steps?.length?`<p>동작 흐름 ${info.workflow.steps.length}단계가 상세 화면에 함께 표시됩니다.</p>`:''}<div class="ws-package-facts"><span>파일의 원본 packageId <b>${esc(info.packageId||'')}</b></span><span>시작 파일 <b>${esc(info.entryPoint)}</b></span><span>필요 환경 <b>${esc(info.requirements.join(' · ')||'별도 기재 없음')}</b></span></div><button type="button" class="sq-link" data-package-apply>${p.applied?'배포 정보 다시 적용':'배포 정보를 입력란에 적용'}</button><small>이름·소개·유형·설치 안내 등이 바뀝니다. 조직·업무 분야·담당자·조회 권한은 유지됩니다.</small></div>`;
 }
 function decoratePackageForm(form){
  if(form.id!=='sq-register-form')return;
@@ -2153,7 +2271,7 @@ function roomVisible(){return state.route==='immersion-room';}
 function roomRender(){if(roomVisible())renderImmersionRoom();}
 async function loadImmersionRoom(){
  const s=roomState(),token=++s.loadToken,month=s.month,mutation=s.mutation,{start,end}=roomBounds(month);
- s.loading=true;s.error='';roomRender();
+ s.loading=true;s.error='';s.range=null;roomRender();
  const query=`?start=${start}&end=${end}`;
  const [reservations,holidays]=await Promise.allSettled([requestAPI('/api/immersion-room'+query,'GET',undefined,{timeoutMs:10000}),requestAPI('/api/immersion-room/holidays'+query,'GET',undefined,{timeoutMs:10000})]);
  if(!roomCurrent(s)||token!==s.loadToken||month!==s.month||mutation!==s.mutation)return false;
@@ -2164,12 +2282,60 @@ async function loadImmersionRoom(){
  }else{s.error='예약 현황을 불러오지 못했습니다. 새로고침으로 다시 확인해 주세요.';}
  if(holidays.status==='fulfilled'){s.holidays=holidays.value.holidays||[];s.holidayNotice=holidays.value.notice||'';s.sources=holidays.value.sources||[];s.coverage=holidays.value.coverage;}
  else{s.holidays=[];s.sources=[];s.holidayNotice='공휴일 정보를 불러오지 못했습니다. 예약 현황은 그대로 확인할 수 있습니다.';}
- roomRender();return reservations.status==='fulfilled';
+ roomRender();if(reservations.status==='fulfilled')await roomCheckRange(s);
+ return token===s.loadToken&&reservations.status==='fulfilled';
 }
 function openImmersionRoom(){closeModal();const s=roomState();s.error='';navigate('immersion-room');return loadImmersionRoom();}
-function roomSetMonth(offset){const s=roomState(),d=roomDate(s.month+'-01');d.setUTCMonth(d.getUTCMonth()+offset);s.month=d.toISOString().slice(0,7);s.reservations=[];s.holidays=[];s.loadedMonth=null;s.notice='';return loadImmersionRoom();}
-function roomSelect(start,end=start){const s=roomState();if(s.saving)return;if(!roomDate(start)||!roomDate(end))return;[start,end]=[start,end].sort();s.draft.startDate=start;s.draft.endDate=end;s.formError='';roomRender();}
+function roomSetMonth(offset){
+ const s=roomState(),d=roomDate(s.month+'-01');if(s.saving)return;
+ d.setUTCMonth(d.getUTCMonth()+offset);s.month=d.toISOString().slice(0,7);
+ s.reservations=[];s.holidays=[];s.loadedMonth=null;s.notice='';s.formError='';
+ // Navigating is not consent to book the same day number in another month.
+ s.selectionAnchor=null;s.draft.startDate='';s.draft.endDate='';
+ return loadImmersionRoom();
+}
+function roomSelect(start,end=start){const s=roomState();if(s.saving)return;if(!roomDate(start)||!roomDate(end))return;[start,end]=[start,end].sort();s.range=null;s.draft.startDate=start;s.draft.endDate=end;s.formError='';roomRender();}
 function roomActive(row){return row.status==='pending'||row.status==='approved';}
+function roomRangeStatus(s){
+ const {startDate:a,endDate:b}=s.draft;
+ if(!roomDate(a)||!roomDate(b))return '신청할 날짜를 선택해 주세요.';
+ if(a>b)return '종료일은 시작일보다 빠를 수 없습니다.';
+ if(roomDate(b)-roomDate(a)>=31*86400000)return '한 번에 최대 31일까지 신청할 수 있습니다.';
+ if(s.error)return s.error;
+ if(s.loading||s.loadedMonth!==s.month)return '예약 현황을 확인하고 있습니다.';
+ const {start,end}=roomBounds(s.month);
+ if(a>=start&&b<=end)return '';
+ if(s.range?.start!==a||s.range?.end!==b)return '선택한 기간의 예약을 확인하고 있습니다.';
+ return s.range.message;
+}
+function roomRangeRows(s){
+ return s.range?.start===s.draft.startDate&&s.range.end===s.draft.endDate?s.range.rows:s.reservations;
+}
+function roomUpdateSelection(s){
+ if(!roomCurrent(s)||!roomVisible())return;
+ const summary=$('.ir-selection-summary');if(summary){summary.outerHTML=roomSelectionSummary(s);mountIcons();}
+ const submit=$('#ir-request-form .ir-submit');if(submit)submit.disabled=s.saving||!!roomRangeStatus(s);
+}
+async function roomCheckRange(s){
+ // Manual entry can extend beyond the 42 displayed dates. Query just the
+ // selected period and keep the inputs in place while the user is typing.
+ const {startDate:start,endDate:end}=s.draft,bounds=roomBounds(s.month);
+ s.range=null;
+ if(!s.loading&&!s.error&&s.loadedMonth===s.month&&roomDate(start)&&roomDate(end)&&start<=end&&
+    roomDate(end)-roomDate(start)<31*86400000&&(start<bounds.start||end>bounds.end)){
+  const range=s.range={start,end,rows:[],message:'선택한 기간의 예약을 확인하고 있습니다.'};
+  roomUpdateSelection(s);
+  try{
+   const data=await requestAPI('/api/immersion-room?start='+start+'&end='+end,'GET',undefined,{timeoutMs:10000});
+   if(s.range!==range||!roomCurrent(s))return;
+   range.rows=data.reservations;range.message='';
+  }catch{
+   if(s.range!==range||!roomCurrent(s))return;
+   range.message='선택한 기간의 예약을 확인하지 못했습니다. 새로고침해 주세요.';
+  }
+ }
+ roomUpdateSelection(s);
+}
 function roomPill(row){return `<span class="ir-status" data-status="${esc(row.status)}">${esc(roomStatuses[row.status]||row.status)}</span>`;}
 function roomCalendar(s){
  const {start}=roomBounds(s.month),holidays=new Map(s.holidays.map(h=>[h.date,h.name]));
@@ -2184,8 +2350,10 @@ function roomCalendar(s){
  }
  return `<div class="ir-calendar" role="grid" aria-label="${roomMonthLabel(s.month)} 예약 달력" aria-busy="${s.loading}"><div class="ir-weekdays" role="row">${['일','월','화','수','목','금','토'].map((day,i)=>`<span role="columnheader" data-weekday="${i}">${day}</span>`).join('')}</div>${weeks}</div>`;
 }
-function roomRequestForm(s){const d=s.draft,disabled=s.saving?'disabled':'';return `<aside class="ir-request"><div class="ir-section-label">나의 몰입 시간</div><h2>${s.canManage?'예약 등록':'예약 신청'}</h2><p class="ir-help">달력에서 날짜나 기간을 선택하거나 직접 입력하세요.</p><form id="ir-request-form"><fieldset ${disabled}><div class="ir-date-fields"><label><span>시작일</span><input type="date" name="startDate" min="${s.today}" value="${esc(d.startDate)}" required></label><label><span>종료일</span><input type="date" name="endDate" min="${esc(d.startDate||s.today)}" value="${esc(d.endDate)}" required></label></div><div class="ir-slot-field"><span>이용 시간</span><div class="ir-slot-options">${Object.entries(roomSlots).map(([value,label])=>`<label><input type="radio" name="slot" value="${value}" ${d.slot===value?'checked':''}><span>${label}</span></label>`).join('')}</div></div><label class="ir-field"><span>예약 제목</span><input name="title" value="${esc(d.title)}" required maxlength="100" placeholder="예: 보고서 자동화 과제 개발"></label><label class="ir-field"><span>이용 목적</span><textarea name="purpose" rows="3" required maxlength="2000" placeholder="어떤 과제나 교육을 진행할 예정인가요?">${esc(d.purpose)}</textarea></label></fieldset>${s.formError?`<p class="ir-form-error" role="alert">${esc(s.formError)}</p>`:''}<button class="sq-primary ir-submit" type="submit" ${disabled||s.loading||s.loadedMonth!==s.month?'disabled':''}>${s.saving?'예약 저장 중…':s.canManage?'예약 등록':'예약 신청'}</button><p class="ir-form-note">${s.canManage?'관리자가 등록한 예약은 바로 확정됩니다.':'신청 후 관리자가 승인하면 예약이 확정됩니다.'} 승인 대기 중인 시간도 다른 예약과 겹칠 수 없습니다.</p></form></aside>`;}
-function roomSelectionSummary(s){const selected=s.reservations.filter(r=>roomActive(r)&&r.startDate<=s.draft.endDate&&r.endDate>=s.draft.startDate);return `<section class="ir-selection-summary"><h3>선택한 기간의 예약 <small>${selected.length}건</small></h3>${selected.length?`<div class="ir-summary-list">${selected.map(row=>`<button type="button" data-action="room-detail" data-id="${esc(row.id)}" class="ir-summary-row"><span><strong>${esc(row.title)}</strong><small>${esc(roomPeriod(row))} / ${roomSlots[row.slot]} / ${esc(row.owner.name)}</small></span>${roomPill(row)}${icon('chevron-right')}</button>`).join('')}</div>`:'<p>선택한 기간에 등록된 예약이 없습니다.</p>'}</section>`;}
+function roomRequestForm(s){const d=s.draft,disabled=s.saving?'disabled':'';return `<aside class="ir-request"><div class="ir-section-label">나의 몰입 시간</div><h2>${s.canManage?'예약 등록':'예약 신청'}</h2><p class="ir-help">달력에서 날짜나 기간을 선택하거나 직접 입력하세요.</p><form id="ir-request-form"><fieldset ${disabled}><div class="ir-date-fields"><label><span>시작일</span><input type="date" name="startDate" min="${s.today}" value="${esc(d.startDate)}" required></label><label><span>종료일</span><input type="date" name="endDate" min="${esc(d.startDate||s.today)}" value="${esc(d.endDate)}" required></label></div><div class="ir-slot-field"><span>이용 시간</span><div class="ir-slot-options">${Object.entries(roomSlots).map(([value,label])=>`<label><input type="radio" name="slot" value="${value}" ${d.slot===value?'checked':''}><span>${label}</span></label>`).join('')}</div></div><label class="ir-field"><span>예약 제목</span><input name="title" value="${esc(d.title)}" required maxlength="100" placeholder="예: 보고서 자동화 과제 개발"></label><label class="ir-field"><span>이용 목적</span><textarea name="purpose" rows="3" required maxlength="2000" placeholder="어떤 과제나 교육을 진행할 예정인가요?">${esc(d.purpose)}</textarea></label></fieldset>${s.formError?`<p class="ir-form-error" role="alert">${esc(s.formError)}</p>`:''}<button class="sq-primary ir-submit" type="submit" ${disabled||roomRangeStatus(s)?'disabled':''}>${s.saving?'예약 저장 중…':s.canManage?'예약 등록':'예약 신청'}</button><p class="ir-form-note">${s.canManage?'관리자가 등록한 예약은 바로 확정됩니다.':'신청 후 관리자가 승인하면 예약이 확정됩니다.'} 승인 대기 중인 시간도 다른 예약과 겹칠 수 없습니다.</p></form></aside>`;}
+function roomSelectionSummary(s){const message=roomRangeStatus(s);
+ if(message)return `<section class="ir-selection-summary"><h3>선택한 기간의 예약</h3><p role="status">${esc(message)}</p></section>`;
+ const selected=roomRangeRows(s).filter(r=>roomActive(r)&&r.startDate<=s.draft.endDate&&r.endDate>=s.draft.startDate);return `<section class="ir-selection-summary"><h3>선택한 기간의 예약 <small>${selected.length}건</small></h3>${selected.length?`<div class="ir-summary-list">${selected.map(row=>`<button type="button" data-action="room-detail" data-id="${esc(row.id)}" class="ir-summary-row"><span><strong>${esc(row.title)}</strong><small>${esc(roomPeriod(row))} / ${roomSlots[row.slot]} / ${esc(row.owner.name)}</small></span>${roomPill(row)}${icon('chevron-right')}</button>`).join('')}</div>`:'<p>선택한 기간에 등록된 예약이 없습니다.</p>'}</section>`;}
 function renderImmersionRoom(){
  const s=roomState(),inactive=s.reservations.filter(r=>!roomActive(r));
  workspace.innerHTML=`${s.notice?`<p class="ir-notice" role="status">${icon('check-circle-2')}${esc(s.notice)}</p>`:''}<div class="ir-layout"><section class="ir-calendar-panel"><header class="ir-calendar-head"><div><span class="ir-section-label">공간 예약</span><h2>${roomMonthLabel(s.month)}</h2></div><nav aria-label="달력 월 이동">${button('room-previous',icon('chevron-left'),'ir-icon-button','aria-label="이전 달"')}${button('room-today','오늘','ir-today')}${button('room-next',icon('chevron-right'),'ir-icon-button','aria-label="다음 달"')}${button('room-refresh',icon('refresh-cw'),'ir-icon-button',`aria-label="예약 현황 새로고침" ${s.loading?'disabled':''}`)}</nav></header><div class="ir-calendar-meta"><div class="ir-legend"><span data-status="approved">예약 확정</span><span data-status="pending">승인 대기</span></div><p>${s.loading?'예약 현황을 불러오는 중…':'날짜 선택 또는 드래그로 기간 지정'}</p></div>${s.error?`<div class="ir-load-error" role="alert"><p>${esc(s.error)}</p>${button('room-refresh','다시 시도','sq-secondary')}</div>`:''}${roomCalendar(s)}${s.holidayNotice?`<p class="ir-holiday-notice" role="status">${esc(s.holidayNotice)}</p>`:''}</section><div class="ir-sidebar">${roomRequestForm(s)}${roomSelectionSummary(s)}</div></div>${inactive.length?`<details class="ir-history"><summary>${s.canManage?'반려 및 취소 내역':'내 신청 처리 내역'}<span>${inactive.length}건${s.historyTruncated?' 이상':''}${icon('chevron-down')}</span></summary>${inactive.map(row=>`<button type="button" data-action="room-detail" data-id="${esc(row.id)}" class="ir-summary-row"><span><strong>${esc(row.title)}</strong><small>${esc(roomPeriod(row))} / ${roomSlots[row.slot]} / ${esc(row.owner.name)}</small></span>${roomPill(row)}${icon('chevron-right')}</button>`).join('')}${s.historyTruncated?'<p class="ir-help">한 번에 최근 처리 내역 100건까지 표시합니다.</p>':''}</details>`:''}`;
@@ -2204,7 +2372,7 @@ function roomDraftError(d,today){
 }
 async function submitImmersionRoom(){
  const s=roomState();if(s.saving||s.loading||s.loadedMonth!==s.month)return false;
- const d={...s.draft,title:s.draft.title.trim(),purpose:s.draft.purpose.trim()};s.formError=roomDraftError(d,s.today);if(s.formError){roomRender();return false;}
+ const d={...s.draft,title:s.draft.title.trim(),purpose:s.draft.purpose.trim()};s.formError=roomDraftError(d,s.today)||roomRangeStatus(s);if(s.formError){roomRender();return false;}
  const fingerprint=JSON.stringify(d);if(s.attempt?.fingerprint!==fingerprint)s.attempt={fingerprint,id:roomUUID()};
  s.saving=true;s.formError='';s.notice='';roomRender();
  try{
@@ -2217,16 +2385,19 @@ async function submitImmersionRoom(){
  }catch(error){if(roomCurrent(s))s.formError=error.status?error.message:'서버 응답을 확인하지 못했습니다. 같은 내용으로 다시 신청하면 중복 등록 없이 결과를 확인합니다.';return false;}
  finally{if(roomCurrent(s)){s.saving=false;roomRender();}}
 }
+function roomFindReservation(s,id){
+ return s.range?.rows.find(r=>String(r.id)===String(id))||s.reservations.find(r=>String(r.id)===String(id));
+}
 function openRoomDetail(id){
- const s=roomState(),row=s.reservations.find(r=>String(r.id)===String(id));if(!row)return;s.detailId=row.id;s.detailError='';s.detailReason='';renderRoomDetail();
+ const s=roomState(),row=roomFindReservation(s,id);if(!row)return;s.detailId=row.id;s.detailError='';s.detailReason='';renderRoomDetail();
 }
 function renderRoomDetail(){
- const s=roomState(),row=s.reservations.find(r=>r.id===s.detailId);if(!row)return;
- openModal(row.title,'AI 몰입룸 예약',`<section class="ir-detail">${roomPill(row)}<dl><div><dt>이용 기간</dt><dd>${esc(roomPeriod(row))}</dd></div><div><dt>이용 시간</dt><dd>${roomSlots[row.slot]}</dd></div><div><dt>신청자</dt><dd>${esc(row.owner.name)}<small>${esc(row.owner.org||'')}</small></dd></div></dl><div class="ir-purpose"><h3>이용 목적</h3><p>${esc(row.purpose)}</p></div>${row.reason?`<div class="ir-decision-reason"><h3>처리 사유</h3><p>${esc(row.reason)}</p></div>`:''}${row.canApprove||row.canReject||row.canCancel?`<label class="ir-field"><span>처리 사유 (선택)</span><textarea id="ir-decision-reason" maxlength="500" rows="2" placeholder="신청자에게 전달할 내용이 있으면 적어주세요." ${s.patching?'disabled':''}>${esc(s.detailReason||'')}</textarea></label>`:''}${s.detailError?`<p class="ir-form-error" role="alert">${esc(s.detailError)}</p>`:''}<div class="ir-detail-actions">${row.canCancel?button('room-cancel','예약 취소','sq-secondary',s.patching?'disabled':''):''}${row.canReject?button('room-reject','반려','sq-secondary',s.patching?'disabled':''):''}${row.canApprove?button('room-approve','승인','sq-primary',s.patching?'disabled':''):''}</div></section>`);
+ const s=roomState(),row=roomFindReservation(s,s.detailId);if(!row)return;
+ openModal(row.title,'AI 몰입룸 예약',`<section class="ir-detail">${roomPill(row)}<dl><div><dt>이용 기간</dt><dd>${esc(roomPeriod(row))}</dd></div><div><dt>이용 시간</dt><dd>${roomSlots[row.slot]}</dd></div><div><dt>신청자</dt><dd>${esc(row.owner.name)}<small>${esc(row.owner.org||'')}</small></dd></div></dl><div class="ir-purpose"><h3>이용 목적</h3><p>${esc(row.purpose)}</p></div>${row.reason?`<div class="ir-decision-reason"><h3>처리 사유</h3><p>${esc(row.reason)}</p></div>`:''}${row.canApprove||row.canReject||row.canCancel?`<label class="ir-field"><span>처리 사유 (선택, 신청자와 관리자만 열람)</span><textarea id="ir-decision-reason" maxlength="500" rows="2" placeholder="처리 사유가 있으면 적어주세요." ${s.patching?'disabled':''}>${esc(s.detailReason||'')}</textarea></label>`:''}${s.detailError?`<p class="ir-form-error" role="alert">${esc(s.detailError)}</p>`:''}<div class="ir-detail-actions">${row.canCancel?button('room-cancel','예약 취소','sq-secondary',s.patching?'disabled':''):''}${row.canReject?button('room-reject','반려','sq-secondary',s.patching?'disabled':''):''}${row.canApprove?button('room-approve','승인','sq-primary',s.patching?'disabled':''):''}</div></section>`);
  s.detailDialogToken=runtime.detailLoadToken;
 }
 async function changeRoomStatus(status){
- const s=roomState(),row=s.reservations.find(r=>r.id===s.detailId);
+ const s=roomState(),row=roomFindReservation(s,s.detailId);
  if(!row||s.patching||(status==='approved'&&!row.canApprove)||(status==='rejected'&&!row.canReject)||(status==='cancelled'&&!row.canCancel))return false;
  const reason=$('#ir-decision-reason')?.value||'',id=row.id,token=s.detailDialogToken;s.detailReason=reason;
  if(reason.length>500){s.detailError='처리 사유는 500자 이내로 입력해 주세요.';renderRoomDetail();return false;}
@@ -2247,7 +2418,7 @@ async function changeRoomStatus(status){
 Object.assign(actions,{
  'immersion-room':()=>openImmersionRoom(),
  'room-previous':()=>roomSetMonth(-1),'room-next':()=>roomSetMonth(1),
- 'room-today':()=>{const s=roomState();s.month=s.today.slice(0,7);s.selectionAnchor=s.today;roomSelect(s.today);return loadImmersionRoom();},
+ 'room-today':()=>{const s=roomState();if(s.saving)return;s.month=s.today.slice(0,7);s.selectionAnchor=s.today;roomSelect(s.today);return loadImmersionRoom();},
  'room-refresh':()=>{if(!roomState().loading)return loadImmersionRoom();},
  'room-day':b=>{if(Date.now()<roomSuppressClick)return;const s=roomState();s.selectionAnchor=b.dataset.date;roomSelect(b.dataset.date);$(`[data-action="room-day"][data-date="${b.dataset.date}"]`)?.focus();},
  'room-detail':b=>openRoomDetail(b.dataset.id),
@@ -2267,8 +2438,8 @@ root.addEventListener('keydown',e=>{
  if(e.shiftKey)roomSelect(s.selectionAnchor||b.dataset.date,date);
  $(`[data-action="room-day"][data-date="${date}"]`)?.focus();
 });
-root.addEventListener('input',e=>{const form=e.target.closest('#ir-request-form');if(!form)return;const s=roomState();if(s.saving)return;const {name,value}=e.target;if(Object.hasOwn(s.draft,name))s.draft[name]=value;if(['startDate','endDate'].includes(name))roomPaintRange(s.draft.startDate,s.draft.endDate);});
-root.addEventListener('change',e=>{if(!e.target.closest('#ir-request-form'))return;const s=roomState();if(s.saving)return;if(Object.hasOwn(s.draft,e.target.name))s.draft[e.target.name]=e.target.value;if(['startDate','endDate'].includes(e.target.name)){roomPaintRange(s.draft.startDate,s.draft.endDate);const end=$('#ir-request-form [name="endDate"]');if(end)end.min=s.draft.startDate||s.today;const summary=$('.ir-selection-summary');if(summary){summary.outerHTML=roomSelectionSummary(s);mountIcons();}}});
+root.addEventListener('input',e=>{const form=e.target.closest('#ir-request-form');if(!form)return;const s=roomState();if(s.saving)return;const {name,value}=e.target;if(Object.hasOwn(s.draft,name))s.draft[name]=value;if(['startDate','endDate'].includes(name)){s.range=null;roomPaintRange(s.draft.startDate,s.draft.endDate);roomUpdateSelection(s);}});
+root.addEventListener('change',e=>{if(!e.target.closest('#ir-request-form'))return;const s=roomState();if(s.saving)return;if(Object.hasOwn(s.draft,e.target.name))s.draft[e.target.name]=e.target.value;if(['startDate','endDate'].includes(e.target.name)){roomPaintRange(s.draft.startDate,s.draft.endDate);const end=$('#ir-request-form [name="endDate"]');if(end)end.min=s.draft.startDate||s.today;s.selectionAnchor=s.draft.startDate;s.formError='';void roomCheckRange(s);}});
 root.addEventListener('submit',e=>{if(e.target.id!=='ir-request-form')return;e.preventDefault();e.stopImmediatePropagation();void submitImmersionRoom();},true);
 
 // 관리자 몰입룸 예약: 상태 변경은 기존 예약 API와 revision 검사를 사용합니다.
@@ -2317,7 +2488,7 @@ function openAdminRoomDetail(id){
 }
 function renderAdminRoomDetail(){
  const s=adminRoomState(),r=s.detail;if(!r)return;
- openModal(r.title,'AI 몰입룸 신청',`<section class="ir-detail room-admin-detail">${roomPill(r)}<dl><div><dt>이용 기간</dt><dd>${esc(roomPeriod(r))}</dd></div><div><dt>이용 시간</dt><dd>${esc(roomSlots[r.slot]||'')}</dd></div><div><dt>신청자</dt><dd>${esc(r.owner.name)}<small>${esc(r.owner.org||'')}</small></dd></div></dl><div class="ir-purpose"><h3>이용 목적</h3><p>${esc(r.purpose)}</p></div>${r.reason?`<div class="ir-decision-reason"><h3>처리 사유</h3><p>${esc(r.reason)}</p></div>`:''}${r.canApprove||r.canReject||r.canCancel?`<label class="ir-field"><span>처리 사유 (선택)</span><textarea id="room-admin-reason" maxlength="500" rows="2" placeholder="신청자에게 전달할 내용을 적어주세요." ${s.busy?'disabled':''}>${esc(s.detailReason)}</textarea></label>`:''}${s.detailError?`<p class="ir-form-error" role="alert">${esc(s.detailError)}</p>`:''}<div class="ir-detail-actions">${r.canCancel?button('room-admin-cancel','예약 삭제','sq-secondary ws-danger',s.busy?'disabled':''):''}${r.canReject?button('room-admin-reject','반려','sq-secondary',s.busy?'disabled':''):''}${r.canApprove?button('room-admin-approve','승인','sq-primary',s.busy?'disabled':''):''}</div>${r.canCancel?'<p class="room-admin-detail-note">예약 삭제 시 해당 시간이 비워지며 처리 내역은 보관됩니다.</p>':''}</section>`);
+ openModal(r.title,'AI 몰입룸 신청',`<section class="ir-detail room-admin-detail">${roomPill(r)}<dl><div><dt>이용 기간</dt><dd>${esc(roomPeriod(r))}</dd></div><div><dt>이용 시간</dt><dd>${esc(roomSlots[r.slot]||'')}</dd></div><div><dt>신청자</dt><dd>${esc(r.owner.name)}<small>${esc(r.owner.org||'')}</small></dd></div></dl><div class="ir-purpose"><h3>이용 목적</h3><p>${esc(r.purpose)}</p></div>${r.reason?`<div class="ir-decision-reason"><h3>처리 사유</h3><p>${esc(r.reason)}</p></div>`:''}${r.canApprove||r.canReject||r.canCancel?`<label class="ir-field"><span>처리 사유 (선택, 신청자와 관리자만 열람)</span><textarea id="room-admin-reason" maxlength="500" rows="2" placeholder="신청자에게 전달할 내용을 적어주세요." ${s.busy?'disabled':''}>${esc(s.detailReason)}</textarea></label>`:''}${s.detailError?`<p class="ir-form-error" role="alert">${esc(s.detailError)}</p>`:''}<div class="ir-detail-actions">${r.canCancel?button('room-admin-cancel','예약 삭제','sq-secondary ws-danger',s.busy?'disabled':''):''}${r.canReject?button('room-admin-reject','반려','sq-secondary',s.busy?'disabled':''):''}${r.canApprove?button('room-admin-approve','승인','sq-primary',s.busy?'disabled':''):''}</div>${r.canCancel?'<p class="room-admin-detail-note">예약 삭제 시 해당 시간이 비워지며 처리 내역은 보관됩니다.</p>':''}</section>`);
  s.detailToken=runtime.detailLoadToken;
 }
 function confirmAdminRoomDecision(status){
@@ -2405,10 +2576,24 @@ function registrationData(d){
  return JSON.parse(JSON.stringify(data));
 }
 function registrationVisible(){return !!$('#sq-register-form')&&$('#sq-dialog')?.open!==false;}
+function registrationDraftAction(){
+ return registrationContext?.pending
+  ?button('registration-check-result','게시 결과 확인','sq-secondary','type="button"')
+  :button('registration-discard','작성 내용 지우기','sq-link','type="button"');
+}
+function syncRegistrationDraftNotice(){
+ const note=$('#sq-registration-save-note');if(!note)return;
+ const text=registrationDraftNotice();if(note.textContent!==text)note.textContent=text;
+ // Do not replace the form or disturb edits when an earlier request completes.
+ const actions=note.nextElementSibling,kind=registrationContext?.pending?'registration-check-result':'registration-discard';
+ if(actions&&actions.firstElementChild?.dataset.action!==kind)actions.innerHTML=registrationDraftAction();
+ if(actions?.firstElementChild)actions.firstElementChild.disabled=!!(runtime.registrationChecking||runtime.publishBusy);
+}
 function saveRegistrationDraft(){
  const c=registrationContext,d=runtime.draft;if(!c||!d||c.user!==registrationUser())return;
  const data=registrationData(d),pending=runtime.publishAttempt?(runtime.publishBusy||runtime.publishAttempt.uncertain?runtime.publishAttempt.id:null):c.pending;
  c.pending=pending||null;c.signature=pending?(runtime.publishAttempt?.signature||c.signature):null;
+ syncRegistrationDraftNotice();
  if(!d.file&&!pending&&JSON.stringify(data)===c.baseline&&!c.restored){registrationDrafts.delete(c.key);try{sessionStorage.removeItem(c.key);}catch{}return;}
  const identity=JSON.stringify([data,runtime.step,runtime.draftChangeSequence||0]);
  if(identity!==c.savedIdentity||d.file!==c.savedFile){c.revision=Math.max(Date.now(),(c.revision||0)+1);c.savedIdentity=identity;c.savedFile=d.file;}
@@ -2416,10 +2601,11 @@ function saveRegistrationDraft(){
  const stored={schema:1,user:c.user,target:c.target,savedAt:Date.now(),revision:c.revision,data,step:runtime.step,fileName:d.file?.name||c.fileName||'',pending:pending?{id:pending,signature:runtime.publishAttempt?.signature||c.signature,canCorrect:runtime.publishAttempt?.canCorrect===true}:null};
  try{sessionStorage.setItem(c.key,JSON.stringify(stored));removeLegacyRegistrationDraft(c.user,c.target);c.storageFailed=false;}
  catch{c.storageFailed=true;}
- const note=$('#sq-registration-save-note');if(note)note.textContent=registrationDraftNotice();
+ if(c.storageFailed)syncRegistrationDraftNotice();
 }
 function registrationDraftNotice(){
  const c=registrationContext;if(!c)return '';
+ if(c.pending&&(runtime.publishBusy||runtime.registrationChecking))return '게시 결과를 확인하고 있습니다. 작성 중인 내용은 그대로 보관됩니다.';
  if(c.pending)return '이전 게시 결과를 확인할 수 있습니다. 다시 게시하려면 같은 입력 내용과 파일을 사용해 주세요. 같은 요청 번호로 확인하고 재시도하므로 중복 등록되지 않습니다.';
  if(c.storageFailed)return '입력 내용과 파일은 이 화면에서 보관 중입니다. 브라우저 저장 공간을 사용할 수 없어 새로고침하면 사라질 수 있습니다.';
  if(c.restored&&c.fileName&&!runtime.draft?.file)return `입력 내용을 복원했습니다. 첨부파일은 다시 선택해 주세요: ${c.fileName}`;
@@ -2454,7 +2640,16 @@ function restoreRegistrationDraft(user,target){
 }
 captureDraft=function(){
  if(registrationRendering||!runtime.draft)return;
- registrationBase.captureDraft();saveRegistrationDraft();
+ registrationBase.captureDraft();
+ if(runtime.step===1){
+  // Disabled placeholders are omitted by FormData. Never resend a removed
+  // category from the previous draft if the user has not picked a new one.
+  const fields=$('#sq-register-form')?.elements;
+  for(const key of ['org','category'])if(fields?.[key]&&!fields[key].value){
+   runtime.draft[key]='';delete runtime.draft[key+'Id'];
+  }
+ }
+ saveRegistrationDraft();
 };
 register=function(id){
  const target=id?Number(id):null;
@@ -2478,7 +2673,7 @@ wizard=function(){
  try{registrationBase.wizard();}finally{registrationRendering=false;}
  const form=$('#sq-register-form');
  if(form&&registrationContext){
-  form.insertAdjacentHTML('afterbegin',`<div class="sq-callout" data-registration-draft><p id="sq-registration-save-note" role="status">${esc(registrationDraftNotice())}</p><div class="sq-actions">${registrationContext.pending?button('registration-check-result','게시 결과 확인','sq-secondary'):button('registration-discard','작성 내용 지우기','sq-link','type="button"')}</div></div>`);
+  form.insertAdjacentHTML('afterbegin',`<div class="sq-callout" data-registration-draft><p id="sq-registration-save-note" role="status">${esc(registrationDraftNotice())}</p><div class="sq-actions">${registrationDraftAction()}</div></div>`);
  }
  saveRegistrationDraft();
 };
@@ -2499,10 +2694,10 @@ actions['registration-discard']=()=>{
  },'내용 지우기');
 };
 actions['registration-check-result']=async()=>{
- const c=registrationContext;if(!c?.pending||runtime.registrationChecking)return;
+ const c=registrationContext;if(!c?.pending||runtime.registrationChecking||runtime.publishBusy)return;
  if(!registrationDraftMatchesUser())throw Error('로그인한 사용자가 바뀌었습니다. 도구 등록을 다시 열어 주세요.');
  const draft=runtime.draft,revision=registrationDraftRevision(),viewToken=runtime.detailLoadToken,requestId=c.pending;
- runtime.registrationChecking=true;
+ runtime.registrationChecking=true;syncRegistrationDraftNotice();
  try{
   const result=await requestAPI(`/api/publish-requests/${encodeURIComponent(requestId)}`,'GET',undefined,{timeoutMs:5000,redirectOnAuth:false});
   if(c.user!==registrationUser())return;
@@ -2512,11 +2707,19 @@ actions['registration-check-result']=async()=>{
   if(runtime.publishAttempt?.id===requestId)runtime.publishAttempt=null;
   settleRegistrationAttempt(c.user,c.target,requestId);
   if(ownsDraft){runtime.draft=null;runtime.newId=result.id;}
-  if(!ownsDraft||viewToken!==runtime.detailLoadToken||c.user!==registrationUser()){announce('게시가 완료되었습니다. 등록 관리에서 확인할 수 있습니다.');return;}
+  if(!ownsDraft||viewToken!==runtime.detailLoadToken&&!registrationVisible()||c.user!==registrationUser()){announce('게시가 완료되었습니다. 등록 관리에서 확인할 수 있습니다.');return;}
   openModal('게시를 완료했습니다.','게시 결과 확인',`<div class="sq-callout">도구 ID ${result.id}의 게시 결과를 확인했습니다. 임시 작성 내용은 정리했습니다.</div>${button('published-detail','게시한 도구 보기','sq-primary')}`);
  }finally{runtime.registrationChecking=false;saveRegistrationDraft();}
 };
-for(const eventName of ['input','change'])root.addEventListener(eventName,event=>{if(event.target.closest?.('#sq-register-form')){runtime.draftChangeSequence=(runtime.draftChangeSequence||0)+1;if(event.target.type!=='file')captureDraft();}});
+for(const eventName of ['input','change'])root.addEventListener(eventName,event=>{
+ const field=event.target;if(!field.closest?.('#sq-register-form')||!runtime.draft)return;
+ runtime.draftChangeSequence=(runtime.draftChangeSequence||0)+1;
+ if(field.name==='org'||field.name==='category'){
+  const rows=field.name==='org'?organizations:server.categories;
+  runtime.draft[field.name+'Id']=rows?.find(row=>row.name===field.value)?.id;
+ }
+ if(field.type!=='file')captureDraft();
+});
 $('#sq-dialog').addEventListener('cancel',()=>{if(registrationVisible())captureDraft();});
 $('#sq-dialog').addEventListener('close',()=>{if(!$('#sq-dialog').open&&$('#sq-register-form'))captureDraft();});
 window.addEventListener('beforeunload',event=>{
@@ -2683,7 +2886,7 @@ function toolInstallationIdentity(item){
 function installedSkillNameHTML(item){
  const identity=toolInstallationIdentity(item);
  if(!identity)return '';
- return `<p id="sq-installed-skill-name" class="sq-installed-skill-name"><span>${esc(identity.label)}</span><code>${esc(identity.name)}</code></p>`;
+ return `<p id="sq-installed-skill-name" class="sq-installed-skill-name"><span>${esc(identity.label)}</span><code>${esc(identity.name)}</code><button type="button" class="sq-copy-name" data-action="copy-installation-name" aria-label="${esc(identity.label)} 복사">복사</button></p>`;
 }
 
 const installationIdentityOriginalCard=card;
@@ -2773,6 +2976,24 @@ async function copyToolShareLink(trigger) {
  }
  announce('선택한 주소를 Ctrl+C 또는 복사 메뉴로 복사하세요.');
 }
+
+actions['copy-installation-name']=async trigger=>{
+ const code=trigger.closest('#sq-installed-skill-name,.sq-install-prompt')?.querySelector('code');
+ const copied=trigger.closest('.sq-install-prompt')?'설치 요청을 복사했습니다.':'이름을 복사했습니다.';
+ if(!code||!code.isConnected||!$('#sq-dialog')?.open)return;
+ try{
+  if(navigator.clipboard?.writeText){
+   await navigator.clipboard.writeText(code.textContent);
+   if(code.isConnected)announce(copied);
+   return;
+  }
+ }catch{/* On intranet HTTP, keep a manual copy path. */}
+ if(!code.isConnected)return;
+ const range=document.createRange(),selection=window.getSelection();
+ range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
+ try{if(document.execCommand?.('copy')){selection.removeAllRanges();announce(copied);return;}}catch{}
+ announce('선택한 내용을 Ctrl+C 또는 복사 메뉴로 복사하세요.');
+};
 
 actions['copy-tool-link'] = copyToolShareLink;
 

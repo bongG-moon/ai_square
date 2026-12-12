@@ -6,7 +6,7 @@ import time
 import uuid
 from os import getpid
 from flask import current_app, g
-from pymongo import MongoClient, ReturnDocument
+from pymongo import MongoClient, ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from .artifacts import stage_upload, artifact_path, used_bytes
 
@@ -132,6 +132,31 @@ def best_effort(operation, callback, *args):
     return not followup_pending(operation, callback, *args)
 
 
+def release_followers(tool, recipients=None):
+    """Resolve current subscriptions and permissions in bulk, including on retry."""
+    from .tool_access import can_read
+    if not tool or tool.get('deleted') or tool.get('purge'):
+        return []
+    database = db()
+    query = {'tool': tool['_id'], 'enabled': True}
+    if recipients is not None:
+        if not recipients:
+            return []
+        query['user'] = {'$in': recipients}
+    ids = [s['user'] for s in database.subscriptions.find(query, {'user': 1})]
+    if not ids:
+        return []
+    admins, granted = set(), set()
+    if tool['data'].get('approval'):
+        admins = all_admin_ids()
+        granted = {g['user'] for g in database.access.find(
+            {'tool': tool['_id'], 'user': {'$in': ids}, 'granted': True}, {'user': 1})}
+    users = database.users.find({'_id': {'$in': ids}, 'enabled': {'$ne': False}},
+                                {'enabled': 1, 'dept': 1, 'dept_cd': 1})
+    return [u['_id'] for u in users if can_read(
+        tool, u['_id'], u, administrator=u['_id'] in admins, personal_grant=u['_id'] in granted)]
+
+
 def _deliver_event(e):
     entry = e.get('audit')
     if entry:
@@ -173,6 +198,19 @@ def _deliver_event(e):
         db().local_tokens.update_one({'id': token_update['id'], 'user': token_update['user']},
                                      {'$set': fields})
     recipients = e.get('recipients', [])
+    if recipients and target.get('type') == 'tool' and e.get('kind') == 'release':
+        tool = db().tools.find_one({'_id': target['id']}, {
+            'data.approval': 1, 'owner': 1, 'departmentGrants': 1, 'deleted': 1, 'purge': 1})
+        recipients = release_followers(tool, recipients)
+        # Unordered, idempotent writes let the outbox retry a partial failure.
+        if len(recipients) > 1:
+            db().notifications.bulk_write([
+                UpdateOne({'_id': e['id'] + ':' + uid},
+                          {'$setOnInsert': {'user': uid, 'title': e['title'], 'target': target,
+                                            'kind': e['kind'], 'created': e['created'], 'read': False}},
+                          upsert=True) for uid in recipients
+            ], ordered=False)
+            recipients = []
     if e.get('recipientGroup') == 'room-admins':
         # Resolve active administrators at delivery time. A failed read leaves
         # the event in the reservation outbox for the next notification poll.
