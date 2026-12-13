@@ -216,7 +216,7 @@ def test_read_only_key_never_uploads_and_offers_reconnect(ready):
     assert store.dispatch('publishOptions')['canPublish'] is False
     assert store.dispatch('publishOptions')['keyGuideUrl'].endswith('/local-access')
     for action in ('inspectPublishSource', 'preparePublish', 'publishStatus', 'publish'):
-        with pytest.raises(worker.SquareError, match='업로드 포함'):
+        with pytest.raises(worker.SquareError, match='현재 연결에서는 도구를 등록할 수 없습니다'):
             store.dispatch(action, {})
     assert not client.draft_calls
 
@@ -350,6 +350,8 @@ def test_real_distribution_packages_supply_all_registration_fields(ready, artifa
 
     expected = {key: declared[key] for key in ('name', 'desc', 'platform', 'type', 'workTags',
                                                'environment', 'changes', 'workflow', 'packageId')}
+    if declared.get('usageExample'):
+        expected['usageExample'] = declared['usageExample']
     expected['guide'] = guide
     assert result['metadata'] == expected
     assert result['packageWarning'] == ''
@@ -374,6 +376,7 @@ def test_distribution_skill_builder_output_is_readable_by_app(ready, kind):
                        desc='배포 스킬로 만든 파일을 자동 입력합니다.', platform='Claude', type=kind,
                        entryPoint='SKILL.md', guideFile='guides/INSTALL.md', requiredFiles=['SKILL.md'],
                        requirements=['Python 3.13'], workTags=['배포', '업무'], environment='Windows',
+                       usageExample='첨부한 파일에서 배포 정보를 찾아 줘.',
                        changes='자동 입력 정보 확인', workflow={'steps': [{'title': '파일 선택'},
                                    {'title': '내용 확인', 'description': '입력된 정보를 검토합니다.'}]})
     (prepared / 'ai-square.json').write_text(json.dumps(declaration, ensure_ascii=False), encoding='utf-8-sig')
@@ -392,9 +395,41 @@ def test_distribution_skill_builder_output_is_readable_by_app(ready, kind):
     assert result['metadata'] == dict(name=declaration['name'], desc=declaration['desc'],
         platform='Claude', type=kind, guide='# 설치 안내\n\n업무를 선택하세요.', packageId='fixture.distribution',
         workTags=['배포', '업무'], environment='Windows', changes='자동 입력 정보 확인',
+        usageExample=declaration['usageExample'],
         workflow={'steps': [{'title': '파일 선택', 'description': ''},
                             {'title': '내용 확인', 'description': '입력된 정보를 검토합니다.'}]})
     assert all(call[1] == 'GET' for call in client.calls) and not client.draft_calls
+
+    # Omitting an override imports the packaged example. The author's explicit
+    # edit or deletion must take priority without changing the artifact itself.
+    for override in ({}, {'usageExample': '다시 정리해 줘.'}, {'usageExample': ''}):
+        payload = dict(result['metadata'], mode='file', orgId='org', categoryId='work', approval=False)
+        payload.pop('usageExample')
+        pending = prepare(store, metadata={**payload, **override})
+        assert pending['metadata']['usageExample'] == override.get('usageExample', declaration['usageExample'])
+        assert client.draft_calls[-1][1] == archive.read_bytes()
+
+
+@pytest.mark.parametrize('value', [None, 5, {}, '잘못된\x00문자', '가' * 501])
+def test_invalid_usage_example_stops_before_upload(ready, value):
+    store, client, _ = ready
+    with pytest.raises(worker.SquareError, match='AI 사용 예시'):
+        prepare(store, metadata=metadata(usageExample=value))
+    assert not client.draft_calls
+
+
+def test_existing_example_is_read_from_editable_tool_not_old_zip(ready):
+    store, client, _ = ready
+    client.item['versions'][0]['package'] = {'usageExample': 'old'}
+    def current():
+        return store.dispatch('publishOptions', {'toolId': 7})['existing']['metadata']
+    assert 'usageExample' not in current()
+    for value in ['새로 저장한 문장', '']:
+        client.item['usageExample'] = value
+        assert current()['usageExample'] == value
+    assert 'usageExample' not in prepare(store)['metadata']
+    updated = prepare(store, target='update', toolId=7, metadata=metadata(usageExample='  첫 줄\r\n다음 줄 '))
+    assert updated['metadata']['usageExample'] == '첫 줄\n다음 줄'
 
 
 @pytest.mark.parametrize('invalid', ['missing-guide', 'non-utf8-guide', 'nested-manifest',

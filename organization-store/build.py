@@ -119,8 +119,8 @@ def build(output, *, source=HERE, vendor=CANONICAL, make_exe=True, nsis=None):
     notices = {'NSIS-COPYING.txt': source_bytes(HERE / 'installer/licenses/NSIS-COPYING.txt'),
                'NSIS-Modern-UI-2.txt': source_bytes(HERE / 'installer/licenses/NSIS-Modern-UI-2.txt'),
                'THIRD_PARTY_NOTICES.md': source_bytes(HERE / 'installer/THIRD_PARTY_NOTICES.md')}
-    instructions = ('P&T AI Square 0.1.0 — AX Workspace 추가 기능\n\n'
-                    '권장: AX-Organization-Store-0.1.0-setup.exe를 실행하세요. 별도 Python 설치는 필요하지 않습니다.\n'
+    instructions = (f'P&T AI Square {result["version"]} — AX Workspace 추가 기능\n\n'
+                    f'권장: AX-Organization-Store-{result["version"]}-setup.exe를 실행하세요. 별도 Python 설치는 필요하지 않습니다.\n'
                     '확장 연결부가 포함된 AX Workspace가 먼저 설치되어 있어야 합니다.\n'
                     '기본 앱을 완전히 종료하고 다시 열면 P&T AI Square 메뉴가 표시됩니다.\n\n'
                     'ZIP 수동 설치: 모든 파일을 같은 폴더에 풀고 install.cmd를 실행하세요.\n'

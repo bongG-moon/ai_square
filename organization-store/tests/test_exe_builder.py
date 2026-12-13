@@ -124,7 +124,7 @@ def test_compiler_tampering_and_unsafe_archives_are_rejected_before_execution(tm
 
 def test_default_source_packager_creates_exe(tmp_path):
     report = package_for_upload.create_upload(tmp_path, 'https://square.example')
-    assert report['archive'] == 'PNT-AI-Square-0.1.0-Setup.exe'
+    assert report['archive'] == 'PNT-AI-Square-0.1.1-Setup.exe'
     assert (tmp_path / report['archive']).read_bytes().startswith(b'MZ')
     assert report['installerExecutableIncluded'] is True
     assert report['nativeHelperIncluded'] is False

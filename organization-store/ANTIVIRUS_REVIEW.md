@@ -11,7 +11,7 @@
 
 ## 현재 설치 구조
 
-관리자가 Distribution의 `configure_server.py`에 서버 주소를 넣고 실행하면 **`PNT-AI-Square-0.1.0-Setup.exe`**를 생성합니다. 검증한 확장 ZIP을 표준 NSIS 실행 파일에 포함하고, 사용자가 EXE를 실행하면 설치된 앱의 소유 표시를 확인한 뒤 현재 계정에 업데이트된 AX Workspace를 찾습니다. 업데이트 완료 기록과 전체 앱 파일의 경로·해시를 검증한 경우 해당 앱의 `-ExtensionPackage` 진입점을 사용합니다. 업데이트본이 없으면 확장 가져오기를 지원하는 기존 EXE를 사용합니다. `.axextension` 파일 연결이나 Windows 연결 프로그램 선택을 사용하지 않습니다.
+관리자가 Distribution의 `configure_server.py`에 서버 주소를 넣고 실행하면 **`PNT-AI-Square-0.1.1-Setup.exe`**를 생성합니다. 검증한 확장 ZIP을 표준 NSIS 실행 파일에 포함하고, 사용자가 EXE를 실행하면 설치된 앱의 소유 표시를 확인한 뒤 현재 계정에 업데이트된 AX Workspace를 찾습니다. 업데이트 완료 기록과 전체 앱 파일의 경로·해시를 검증한 경우 해당 앱의 `-ExtensionPackage` 진입점을 사용합니다. 업데이트본이 없으면 확장 가져오기를 지원하는 기존 EXE를 사용합니다. `.axextension` 파일 연결이나 Windows 연결 프로그램 선택을 사용하지 않습니다.
 
 **EXE 실행 → AX Workspace의 확장 검증 → 설치 정보 확인 → 사용자가 설치 → 개인 KEY 연결** 순서입니다. EXE가 확장 코드를 직접 실행하거나 사용자 프로필의 확장 파일을 직접 설치하지 않습니다. 실제 설치와 기존 연결 보존은 공통 앱의 설치 엔진이 담당합니다. Setup이 앱을 열었다는 것과 확장 설치 완료를 구분해 안내합니다.
 

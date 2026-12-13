@@ -714,11 +714,15 @@
 #square-app .sq-recommendation-heading h3{font-size:15px;line-height:1.5;margin:0;font-weight:650}
 #square-app .sq-recommendation-heading small{font-size:11px;color:#8a7d66}
 #square-app .sq-recommendation-reason>p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;font-size:13px;line-height:1.8;color:#5c5c61}
-#square-app .ws-recommendation-control{display:inline-flex;align-items:center;gap:5px}
-#square-app .ws-recommendation-status{font-size:11px;line-height:20px;padding:0 7px;border-radius:6px;background:#faf6ec;color:#886629;white-space:nowrap}
-#square-app .ws-recommendation-status[data-status=needs_review]{background:#fff2e7;color:#966027}
-#square-app .ws-recommendation-control button{display:inline-flex;align-items:center;gap:4px}
-#square-app .ws-recommendation-control button svg{width:14px;height:14px;fill:none}
+#square-app .ws-recommendation-control{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:8em}
+#square-app .ws-recommendation-control svg{flex:none;fill:none}
+#square-app #sq-workspace .sq-row-actions button.ws-recommendation-control[aria-pressed=true]{color:#754a09;background:#fff3d6;border-color:#e9c578;font-weight:600}
+#square-app .ws-recommendation-control[aria-pressed=true] svg{fill:currentColor;color:#ae6d06}
+#square-app #sq-workspace .sq-row-actions button.ws-recommendation-control[data-status=needs_review]{color:#914818;background:#fff6ee;border-color:#efd0b8;padding-inline:6px}
+@media(hover:hover) and (pointer:fine){
+ #square-app #sq-workspace .sq-row-actions button.ws-recommendation-control[aria-pressed=true]:not(:disabled):hover{background:#ffe9b4;border-color:#d9a345;color:#634006}
+ #square-app #sq-workspace .sq-row-actions button.ws-recommendation-control[data-status=needs_review]:not(:disabled):hover{background:#ffead9;border-color:#e7b58f;color:#7e3a0d}
+}
 #square-app .ws-recommendation-editor{display:grid;gap:20px}
 #square-app .ws-recommendation-summary{display:flex;align-items:center;gap:14px;padding-bottom:20px;border-bottom:1px solid #e8eaf0}
 #square-app .ws-recommendation-symbol{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#faf6ec;color:#886629;flex:none}
@@ -732,7 +736,7 @@
 #square-app .ws-recommendation-editor .sq-note,#square-app .ws-recommendation-editor .sq-callout,#square-app .ws-recommendation-editor .sq-error{margin:0}
 #square-app .ws-recommendation-actions{margin:0;padding-top:18px;border-top:1px solid #e8eaf0;gap:8px}
 #square-app .ws-recommendation-actions>span{flex:1}
-@media(max-width:520px){#square-app .sq-tool-metadata{gap:4px}#square-app .sq-tool-metadata .sq-tool-type{max-width:80px}#square-app .sq-recommendation-reason{padding:16px}#square-app .ws-recommendation-control{flex-wrap:wrap;justify-content:flex-end}}
+@media(max-width:520px){#square-app .sq-tool-metadata{gap:4px}#square-app .sq-tool-metadata .sq-tool-type{max-width:80px}#square-app .sq-recommendation-reason{padding:16px}}
 #square-app .sq-rank-number.is-unranked{visibility:hidden}
 #square-app #ws-admin-tools-heading{scroll-margin-top:110px}
 #square-app .ws-management-filters{display:grid;grid-template-columns:minmax(230px,1.7fr) repeat(3,minmax(130px,1fr)) auto;align-items:end;gap:12px;padding:16px;margin:4px 0 0;border:1px solid #e8ebf2;border-radius:14px;background:#f8f9fc}

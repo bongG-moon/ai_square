@@ -62,10 +62,32 @@ test('badge activation revalidates detail and focuses reason; locked or stale de
  h.c.items[0].access='pending';h.inserted.length=0;await h.c.detail(7,'intro');assert.equal(h.inserted.length,0);
  h.c.items[0].access='approved';const d=deferred();h.detail(async()=>{await d.promise;});const pending=h.c.detail(7,'intro');h.c.server.user.id='changed';d.resolve();await pending;assert.equal(h.inserted.length,0);
 });
-test('admin action appears only in admin live tool list; new versions show recheck state',()=>{
- const h=setup();assert.equal(h.c.recommendationAdminControl(item()),'');h.c.state.route='admin';assert.match(h.c.recommendationAdminControl(item()),/추천 설정/);assert.match(h.c.recommendationAdminControl(item({recommendationBadge:badge({active:false,status:'needs_review'})})),/재확인 필요/);
+test('admin list displays one recommendation button with saved, inactive and recheck states',()=>{
+ const h=setup();assert.equal(h.c.recommendationAdminControl(item()),'');h.c.state.route='admin';
+ for(const [state,label,pressed] of [[badge(),'추천 중',true],[badge({active:false,status:'none'}),'추천하기',false],[undefined,'추천하기',false],[badge({active:false,status:'needs_review'}),'재확인 필요',false]]){
+  const html=h.c.recommendationAdminControl(item({name:'정리 "도구"',recommendationBadge:state}));
+  assert.match(html,/^<button [^>]*data-action="recommendation-settings"[^>]*data-id="7"/);
+  assert.ok(html.includes(`aria-label="정리 &quot;도구&quot; ${label}"`));
+  assert.ok(html.includes(`aria-pressed="${pressed}"`));assert.match(html,/aria-haspopup="dialog"/);
+  assert.match(html,/data-lucide="star"/);assert.ok(html.endsWith(`</i>${label}</button>`));
+  assert.equal(html.includes('data-status="needs_review"'),state?.status==='needs_review');
+  assert.doesNotMatch(html,/ws-recommendation-status|반복 보고서 정리/);
+ }
  h.c.server.user.role='member';assert.equal(h.c.recommendationAdminControl(item()),'');h.c.server.user.role='admin';assert.equal(h.c.recommendationAdminControl(item({deleted:true})), '');
  assert.match(workspace,/isAdmin\?recommendationAdminControl\(x\):''/);
+});
+test('recommendation state changes only after successful save or confirmed removal',async()=>{
+ const h=setup();h.c.state.route='admin';
+ const row=h.c.items[0];row.recommendationBadge=badge({active:false,status:'none',reason:''});
+ const render=()=>h.c.recommendationAdminControl(row);
+ await open(h,row);h.nodes['#ws-recommendation-reason'].value='업무 보고를 준비할 때 유용합니다.';
+ const save=h.c.actions['recommendation-save']();assert.match(render(),/aria-pressed="false".*추천하기<\/button>/);
+ reply(h.requests.at(-1));await save;assert.match(render(),/aria-pressed="true".*추천 중<\/button>/);
+ await open(h,row);h.c.actions['recommendation-remove']();h.c.actions['recommendation-remove-cancel']();
+ assert.match(render(),/aria-pressed="true".*추천 중<\/button>/);
+ h.c.actions['recommendation-remove']();const remove=h.c.actions['recommendation-remove-confirm']();
+ reply(h.requests.at(-1),{revision:6,recommendationBadge:badge({active:false,status:'none'})});await remove;
+ assert.match(render(),/aria-pressed="false".*추천하기<\/button>/);assert.equal(h.refreshCount,2);
 });
 test('editor freshly loads version, requires reason and blocks duplicate saves',async()=>{
  const h=setup();await open(h,item({active:3,revision:9,recommendationBadge:badge({active:false,status:'needs_review'})}));
@@ -120,4 +142,7 @@ test('maintained build includes recommendation module and compact CSS preserves 
  const build=fs.readFileSync(path.join(__dirname,'../scripts/build_workspace.py'),'utf8'),css=fs.readFileSync(path.join(__dirname,'../static/workspace.css'),'utf8');
  assert.match(build,/'frontend_recommendations.js'/);assert.match(css,/\.sq-tool-metadata\{[^}]*display:flex[^}]*min-width:0/);assert.match(css,/\.sq-recommendation-badge svg\{[^}]*fill:none/);assert.match(css,/\.sq-recommendation-badge:focus-visible/);
  assert.doesNotMatch(css.slice(css.indexOf('/* Recommendation metadata')),/position:absolute/);
+ assert.match(css,/\.ws-recommendation-control\{[^}]*min-width:/);
+ assert.match(css,/\.ws-recommendation-control\[aria-pressed=true\] svg\{[^}]*fill:currentColor/);
+ assert.ok(bundle.replaceAll('\r','').includes(source.replaceAll('\r','').trim()));
 });

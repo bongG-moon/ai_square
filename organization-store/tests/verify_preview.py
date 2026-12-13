@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='isolated-', dir=base) as temp:
   assert b'ax-extension-ready' in html and b'connection-key' in html
   result = host.action('pt-ai-square.store','status',{})
   assert result['ok'] is True and result['result']['configured'] is False
-  assert result['result']['storeVersion']=='0.1.0'
+  assert result['result']['storeVersion']=='0.1.1'
  finally:
   host.close()
  installer('uninstall',root)

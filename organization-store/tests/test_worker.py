@@ -130,7 +130,7 @@ def test_status_disconnected_does_not_load_personal_config_or_network(tmp_path):
         pytest.fail('status must never contact server')
     store = worker.Store(tmp_path/'store', home=tmp_path, existing_config=tmp_path/'absent', client_factory=fail)
     assert store.dispatch('status')['configured'] is False
-    assert store.dispatch('status')['storeVersion'] == '0.1.0'
+    assert store.dispatch('status')['storeVersion'] == '0.1.1'
 
 
 def test_project_install_update_rollback_retry_and_count_purpose(configured):

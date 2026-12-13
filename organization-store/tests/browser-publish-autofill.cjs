@@ -24,7 +24,7 @@ const script=fs.readFileSync(path.join(source,'ui/store.js'),'utf8');
     const profile={kind:'skill',host:'claude',scopes:['user','project'],entrypoint:'SKILL.md'};
     const common={orgId:'untrusted-org',categoryId:'untrusted-cat',approval:true};
     const files={
-     A:{...common,packageId:'package-a',name:'A 보고서',desc:'A 파일 설명',guide:'A 사용 안내',platform:'Claude',type:'Skill',changes:'A 변경 내용',workTags:['A'],environment:'A 환경',workflow:{steps:['A']},installProfile:profile},
+     A:{...common,packageId:'package-a',name:'A 보고서',desc:'A 파일 설명',usageExample:'A 자료를 표로 정리해 줘.',guide:'A 사용 안내',platform:'Claude',type:'Skill',changes:'A 변경 내용',workTags:['A'],environment:'A 환경',workflow:{steps:['A']},installProfile:profile},
      B:{...common,packageId:'package-b',name:'B 도구',desc:'B 파일 설명',guide:'B 사용 안내',platform:'ChatGPT',type:'MCP/Tool',workTags:['B'],environment:'B 환경',workflow:null},
      plain:{}
     };
@@ -36,7 +36,7 @@ const script=fs.readFileSync(path.join(source,'ui/store.js'),'utf8');
      if(m.action==='status')result={configured:true,baseUrl:'https://square.example.test'};
      if(m.action==='options')result=options;
      if(m.action==='catalog')result={items:[{id:1,name:'확인용 도구',type:'Skill',platform:'Claude',desc:'설명',access:'approved'}],total:1};
-     if(m.action==='publishOptions')result={canPublish:true,options,candidates:[{id:41,name:'기존 보고서 도구'}],...(m.payload.toolId?{existing:{metadata:{name:'기존 이름',desc:'기존 설명',guide:'기존 안내',platform:'Claude',type:'Skill',orgId:'org',categoryId:'cat',approval:true,mode:'file',changes:'기존 변경 내용',packageId:'old-package',installProfile:profile}}}:{})};
+     if(m.action==='publishOptions')result={canPublish:true,options,candidates:[{id:41,name:'기존 보고서 도구'}],...(m.payload.toolId?{existing:{toolId:m.payload.toolId,metadata:{name:'기존 이름',desc:'기존 설명',usageExample:'웹에서 수정한 예시',guide:'기존 안내',platform:'Claude',type:'Skill',orgId:'org',categoryId:'cat',approval:true,mode:'file',changes:'기존 변경 내용',packageId:'old-package',installProfile:profile}}}:{})};
      if(m.action==='host.pickFile')result=window.cancelFile?{cancelled:true}:{cancelled:false,fileToken:'token-'+requests.length,name:window.fileChoice+'.zip',size:1024};
      if(m.action==='inspectPublishSource'){
       if(window.inspectFail)error='올바른 ZIP 파일을 선택해 주세요.';
@@ -57,6 +57,8 @@ const script=fs.readFileSync(path.join(source,'ui/store.js'),'utf8');
   async function required(){await select('등록 방식','새 도구 등록');await select('등록 조직','업무 혁신팀');await select('업무 분류','문서 작성');await page.locator('input[name=publish-visibility][value=public]').check();}
 
   await fixture();await pick('A');
+  const example=page.locator('#publish-usage-example');
+  assert.equal(await example.inputValue(),'A 자료를 표로 정리해 줘.');
   assert.deepEqual(await fields(),{name:'A 보고서',desc:'A 파일 설명',guide:'A 사용 안내',platform:'Claude',type:'Skill',changes:'A 변경 내용',org:'',category:''});
   assert.equal(await page.locator('input[name=publish-visibility]:checked').count(),0);
   assert.match(await page.locator('#publish-message').innerText(),/ZIP에서.*자동으로 불러왔어요/);
@@ -65,6 +67,7 @@ const script=fs.readFileSync(path.join(source,'ui/store.js'),'utf8');
   await page.locator('#publish-name').fill('사용자가 정한 이름');
   await page.locator('#publish-desc').fill('직접 다듬은 설명');
   await pick('B');
+  assert.equal(await example.inputValue(),'');
   assert.deepEqual(await fields(),{name:'사용자가 정한 이름',desc:'직접 다듬은 설명',guide:'B 사용 안내',platform:'ChatGPT',type:'MCP/Tool',changes:'',org:'org',category:'cat'});
   assert.equal(await page.locator('input[name=publish-visibility][value=public]').isChecked(),true);
   assert.equal(await page.locator('#publish-install-info').isVisible(),false);
@@ -74,6 +77,7 @@ const script=fs.readFileSync(path.join(source,'ui/store.js'),'utf8');
   assert.equal(await page.locator('#publish-file-name').innerText(),'B.zip');
   await page.evaluate(()=>window.cancelFile=false);
   const payload=await prepare();assert.equal(payload.metadata.packageId,'package-b');assert.equal(payload.metadata.workflow,null);
+  assert.ok(!('usageExample' in payload.metadata));
   assert.deepEqual(payload.metadata.workTags,['B']);assert.equal(payload.metadata.environment,'B 환경');
   assert.equal(payload.metadata.name,'사용자가 정한 이름');assert.equal(payload.metadata.desc,'직접 다듬은 설명');
   assert.equal(payload.metadata.changes,'');assert.equal('installProfile' in payload.metadata,false);
@@ -106,15 +110,29 @@ const script=fs.readFileSync(path.join(source,'ui/store.js'),'utf8');
    assert.equal((await fields()).platform,'ChatGPT');assert.equal((await fields()).type,'MCP/Tool');
    assert.equal(await page.locator('#publish-install-info').isVisible(),false);
    const update=await prepare();assert.equal(update.target,'update');assert.equal(update.toolId,41);
+   assert.equal(update.metadata.usageExample,'웹에서 수정한 예시');
    assert.equal(update.metadata.packageId,'package-b');assert.equal(update.metadata.type,'MCP/Tool');
    assert.equal(update.metadata.approval,true);assert.equal('installProfile' in update.metadata,false);
   }
   await fixture();await pick('A');await required();
   await select('배포 방법','웹 주소 · 원격 연결 안내');await page.locator('#publish-url').fill('https://docs.example.test/');
   const urlPayload=await prepare();assert.equal('fileToken' in urlPayload,false);
+  assert.ok(!('usageExample' in urlPayload.metadata));
   for(const key of ['packageId','installProfile','workflow','workTags','environment'])assert.equal(key in urlPayload.metadata,false);
   await page.locator('#publish-edit').click();await select('배포 방법','배포 파일');
   const filePayload=await prepare();assert.equal(filePayload.metadata.packageId,'package-a');assert.equal(filePayload.metadata.installProfile.kind,'skill');assert.ok(filePayload.fileToken);
+  assert.equal(filePayload.metadata.usageExample,'A 자료를 표로 정리해 줘.');
+  assert.match(await page.locator('#publish-summary').innerText(),/A 자료를 표로 정리해 줘/);
+  await fixture();await required();await example.fill('직접 입력한 예시');await pick('A');
+  assert.equal(await example.inputValue(),'직접 입력한 예시');
+  await example.fill('');await pick('A');assert.equal((await prepare()).metadata.usageExample,'');
+  await fixture();await select('등록 방식','내 도구의 새 버전 등록');await select('기존 도구','기존 보고서 도구');await ready();await pick('A');
+  assert.equal(await example.inputValue(),'웹에서 수정한 예시');
+  await page.locator('#publish-file-reapply').click();assert.equal(await example.inputValue(),'A 자료를 표로 정리해 줘.');
+  await select('등록 방식','새 도구 등록');
+  assert.equal(await page.locator('input[name=publish-visibility]:checked').count(),0);
+  assert.equal((await fields()).org,'');assert.equal((await fields()).category,'');
+  await pick('plain');assert.equal(await example.inputValue(),'');
   await fixture();await pick('A');await select('사용 프로그램','기타');await pick('plain');
   assert.equal((await fields()).platform,'기타');await pick('B');assert.equal((await fields()).platform,'ChatGPT');
   await fixture();await page.locator('#publish-name').fill('처음부터 작성한 이름');await pick('A');

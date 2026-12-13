@@ -17,7 +17,8 @@ test('tool details show the skill name from the active release below its public 
  const intro=c.detailIntro(item,3);
  assert.deepEqual(intro.children.slice(0,2).map(node=>node.text),[item.name,item.desc]);
  const line=intro.children[2];
- assert.equal(line.cls,'detail-runtime-name');assert.deepEqual(line.children.map(node=>node.text),['스킬명','minutes-helper']);
+ assert.equal(line.cls,'detail-runtime-name');assert.deepEqual(line.children.map(node=>node.text),['스킬명','minutes-helper','복사']);
+ assert.equal(line.children[2].attributes['aria-label'],'스킬명 복사');
  assert.equal(line.children[1].tag,'code');
  for(const [variant,release] of [[{installedSkillName:undefined},3],[{installedSkillName:' '},3],[{access:'pending'},3],[{type:'MCP/Tool'},3],[{},4]]) {
   const other=c.detailIntro({...item,...variant},release);
@@ -31,7 +32,8 @@ test('catalog and detail show declared Skill, MCP and plugin names for the match
   const item={name:'알기 쉬운 도구 설명',desc:'하는 일을 설명합니다.',type,active:2,access:'approved',installationIdentity:{kind,label,name,release:2}};
   const card=c.cardRuntimeName(item),intro=c.detailIntro(item,2),line=find(intro,'detail-runtime-name');
   assert.equal(card.children[0].tag,'code');assert.equal(card.children[0].text,name);assert.equal(card.title,`${label}: ${name}`);
-  assert.deepEqual(line.children.map(node=>node.text),[label,name]);
+  assert.deepEqual(line.children.map(node=>node.text),[label,name,'복사']);
+  assert.equal(line.children[2].attributes['aria-label'],label+' 복사');
   assert.equal(c.runtimeIdentity({...item,active:3}),null);
   assert.equal(c.runtimeIdentity({...item,access:'pending'}),null);
   assert.equal(c.runtimeIdentity({...item,access:undefined}),null);
@@ -63,7 +65,9 @@ test('compact installed card keeps on-demand information and shows original rece
 test('legacy records explain missing source/hash and do not invent commands or content evidence',()=>{
  const {c}=setup(),rendered=text(c.installedDetails({release:1,sha256:'invalid'}));
  assert.match(rendered,/플랫폼 주소가 없습니다/);assert.match(rendered,/파일 해시가 없습니다/);assert.doesNotMatch(rendered,/invalid|current\.example/);
- const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');assert.match(html,/확장 프로그램 버전 0\.1\.0/);
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const {version}=JSON.parse(fs.readFileSync(path.join(__dirname,'../extension.template.json'),'utf8'));
+ assert.ok(html.includes('확장 프로그램 버전 '+version+'</span>'));
 });
 test('late installation info from an old connection cannot add a stale skill name',async()=>{
  const {c,calls}=setup(),details=c.installedDetails({installationId:'one',recordDigest:'a'.repeat(64),release:1});details.open=true;

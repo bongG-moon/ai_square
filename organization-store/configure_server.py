@@ -17,7 +17,7 @@ SERVER_URL = ""
 #    생성된 Setup.exe 파일만 웹에 올리세요. 사용자는 받아서 더블클릭합니다.
 #    변수명 OUTPUT_ZIP은 이전 설정 호환용입니다. 기본 출력은 이제 EXE입니다.
 #    관리자 PC는 Windows와 Python이 필요하며 NSIS 빌드 도구는 ZIP에 포함됩니다.
-OUTPUT_ZIP = "PNT-AI-Square-0.1.0-Setup.exe"
+OUTPUT_ZIP = "PNT-AI-Square-0.1.1-Setup.exe"
 # ── 아래 코드는 수정하지 않아도 됩니다. ──
 
 import argparse

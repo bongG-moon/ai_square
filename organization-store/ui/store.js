@@ -280,7 +280,20 @@
   }
   document.querySelectorAll('[data-tab]').forEach(n => n.addEventListener('click', () => busy(n, () => loadTab(n.dataset.tab))));
   let debounce;
-  $('search').addEventListener('input', () => { clearTimeout(debounce); ++state.generation; debounce = setTimeout(() => loadTab('catalog').catch(e => feedback(e.message, true)), 300); });
+  function searchCatalog(event) {
+    clearTimeout(debounce);
+    ++state.generation;
+    // Do not send unfinished Korean syllables to the server. A final input
+    // after compositionend replaces the same timer on browsers that emit both.
+    if (!event.isComposing) debounce = setTimeout(() => loadTab('catalog').catch(e => feedback(e.message, true)), 300);
+  }
+  $('search').addEventListener('input', searchCatalog);
+  $('search').addEventListener('compositionend', searchCatalog);
+  $('search').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.repeat) return;
+    event.preventDefault();
+    loadTab('catalog').catch(e => feedback(e.message, true));
+  });
   for (const id of ['type-filter', 'org-filter', 'sort']) $(id).addEventListener('change', () => loadTab('catalog').catch(e => feedback(e.message, true)));
   $('refresh').addEventListener('click', () => busy($('refresh'), () => loadTab(state.tab)));
   // List state owns this control; an older busy() finally must not enable a newer request.
@@ -399,7 +412,7 @@
     if (!append) $('results').replaceChildren();
     for (const item of result.items || []) $('results').append(toolCard(item));
     state.offset = result.nextOffset;
-    if (!append && !(result.items || []).length) $('results').append(empty('조건에 맞는 기능이 없어요.', $('type-filter').value||$('org-filter').value?'검색어를 줄이거나 선택한 필터를 해제해 보세요.':'도구 이름이나 업무의 핵심 단어로 다시 찾아보세요.'));
+    if (!append && !(result.items || []).length) $('results').append(empty('조건에 맞는 기능이 없어요.', $('type-filter').value||$('org-filter').value?'검색어를 줄이거나 선택한 필터를 해제해 보세요.':'설치 이름의 일부나 도구 이름의 초성으로 다시 찾아보세요.'));
     if (!append) revealPanel($('results'));
     finishList(ticket,append||(result.items||[]).length?'ready':'empty',`등록된 기능 ${result.total ?? (result.items || []).length}개`);
     listWarning(ticket,result.warning);
@@ -455,6 +468,7 @@
     if (!identity) { line.setAttribute('aria-hidden','true'); return line; }
     line.dataset.type = item.type;
     line.title = `${identity.label}: ${identity.name}`;
+    line.setAttribute('aria-label', line.title);
     line.append(el('code', '', identity.name));
     return line;
   }
@@ -781,7 +795,8 @@
     if (identity) {
       const line = el('div', 'detail-runtime-name');
       line.dataset.type = item.type;
-      line.append(el('span', '', identity.label), el('code', '', identity.name));
+      const name = el('code', '', identity.name);
+      line.append(el('span', '', identity.label), name, detailCopyButton(name, identity.label));
       hero.append(line);
     }
     return hero;
@@ -805,6 +820,79 @@
     if(loopback&&state.detail===result&&$('detail-dialog').open)feedback('로컬 테스트에서는 플랫폼 홈을 열어요. 웹에서 이 도구를 선택해 주세요.');
     return response;
   }
+  function detailCopyButton(source, label, manual = null) {
+    const copy = button('복사', 'detail-copy', async () => {
+      const visible = () => source.isConnected && $('detail-dialog').open;
+      if (!visible()) return;
+      const announce = message => {
+        if (!visible()) return;
+        const status = $('detail-feedback');
+        status.classList.remove('error'); status.hidden = false; status.textContent = message;
+      };
+      const done = () => {
+        if (!visible()) return;
+        if (manual) manual.hidden = true;
+        announce(label + ' 복사 완료');
+      };
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(source.textContent);
+          done(); return;
+        }
+      } catch { /* A sandboxed WebView can deny Clipboard API writes. */ }
+      if (!visible()) return;
+      if (manual) manual.hidden = false;
+      let selected = false;
+      try {
+        const selection = window.getSelection(), range = document.createRange();
+        range.selectNodeContents(source);
+        selection.removeAllRanges(); selection.addRange(range);
+        selected = !selection.isCollapsed;
+        if (selected && document.execCommand?.('copy') === true) {
+          selection.removeAllRanges(); done(); return;
+        }
+      } catch { /* Leave an existing selection intact for keyboard copying. */ }
+      announce(selected ? '선택한 내용을 Ctrl+C로 복사하세요.' : '필요한 부분을 마우스로 선택하고 Ctrl+C로 복사하세요.');
+    });
+    copy.setAttribute('aria-label', label + ' 복사');
+    return copy;
+  }
+  function toolShareLink(result) {
+    const id = result?.item?.id;
+    if (!state.connected || !Number.isSafeInteger(id) || id < 1) return '';
+    try {
+      const origin = new URL(state.baseUrl), link = new URL(result.webUrl);
+      if (![origin, link].every(url => ['https:', 'http:'].includes(url.protocol) &&
+          !url.username && !url.password && url.pathname === '/' && !url.hash)) return '';
+      if (origin.search || origin.origin !== link.origin || link.search !== '?tool=' + id) return '';
+      // Only share a fresh URL built from the active server, never title/KEY/query data.
+      return origin.origin + '/?tool=' + id;
+    } catch { return ''; }
+  }
+  function renderToolShare(result) {
+    const holder = $('detail-share'), fallback = $('detail-share-fallback');
+    holder.replaceChildren(); fallback.replaceChildren(); fallback.hidden = true;
+    const url = toolShareLink(result);
+    if (!url) return;
+    const link = el('code', '', url);
+    fallback.append(link);
+    const share = detailCopyButton(link, '도구 링크', fallback);
+    share.className = 'icon-button';
+    share.title = '도구 링크 복사';
+    share.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+    holder.append(share);
+  }
+  function usageExampleView(item, activeRelease) {
+    // The published text can be edited or cleared independently of the ZIP.
+    // Never recover an old example from the manifest or a previous release.
+    if (item.access !== 'approved' || !Number.isSafeInteger(item.active) || item.active < 1 ||
+        item.active !== activeRelease || typeof item.usageExample !== 'string' || !item.usageExample.trim()) return null;
+    const section = el('section', 'usage-example'), heading = el('div', 'usage-example-heading');
+    const prompt = el('p', 'usage-example-text', item.usageExample);
+    heading.append(el('h3', '', 'AI 사용 예시'), detailCopyButton(prompt, 'AI 사용 예시'));
+    section.append(heading, prompt);
+    return section;
+  }
   function detailPanel(tab, animate = true) {
     const result = state.detail; if (!result) return;
     const item = result.item, panel = $('detail-panel'), panelTicket=++state.detailPanelGeneration; state.detailTab = tab;
@@ -816,8 +904,10 @@
     const currentVersion = versions.find(v => String(v.n) === String(active));
     if (tab === 'intro') {
       const hero = detailIntro(item, active);
-      const cols = el('div','detail-columns'); cols.append(metadata([['사용 프로그램',item.platform],['공유 유형',item.type],['등록 조직',item.org],['등록자',registrant(item)],['담당자',item.owner]]),metadata([['현재 플랫폼 배포',active != null ? `v${active}` : undefined],['배포일',dated(currentVersion?.created)],['공개 범위',item.visibility],['사용 권한',item.approval ? (item.access==='approved'?'사용 승인됨':item.access==='pending'?'사용 승인 대기':'담당자 승인 필요') : '사내 사용자'],['지원 수준',item.support]]));
-      panel.append(hero,cols);
+      const cols = el('div','detail-columns'); cols.append(metadata([['사용 프로그램',item.platform],['공유 유형',item.type],['등록 조직',item.org],['등록자',registrant(item)],['담당자',item.owner]]),metadata([['배포 버전',active != null ? `v${active}` : undefined],['배포일',dated(currentVersion?.created)],['공개 범위',item.visibility],['사용 권한',item.approval ? (item.access==='approved'?'사용 승인됨':item.access==='pending'?'사용 승인 대기':'담당자 승인 필요') : '사내 사용자'],['지원 수준',item.support]]));
+      panel.append(hero);
+      const example = usageExampleView(item, active); if (example) panel.append(example);
+      panel.append(cols);
       const recommended = recommendationDetails(item); if (recommended) panel.append(recommended);
       const flow=workflowView(item.workflow || result.manifest?.workflow);if(flow)panel.append(flow);
       if(currentVersion?.note || item.changes)panel.append(section('현재 배포의 변경 내용',currentVersion?.note || item.changes));
@@ -843,6 +933,7 @@
       panel.append(actions,progress);
       if(!gated)panel.append(el('p','catalog-note',installGuidance(result)));
       renderInstallation();renderAccess(result);
+      const example = usageExampleView(item, active); if (example) panel.append(example);
       if (item.guide) panel.append(section('등록자가 제공한 안내',item.guide));
       if (item.url) panel.append(section('연결 주소',item.url));
       if (currentVersion?.commands) for (const [scope,label] of [['user','전체 공간(내 계정)'],['project','특정 폴더']]) if (currentVersion.commands[scope]) panel.append(section(`${label} 설치 안내`,currentVersion.commands[scope]));
@@ -907,6 +998,7 @@
     const generation=++state.detailGeneration, dialog=$('detail-dialog'), connection=state.connectionGeneration, origin=state.baseUrl;
     const current=()=>generation===state.detailGeneration&&connection===state.connectionGeneration&&origin===state.baseUrl&&dialog.open;
     if (!dialog.open) state.detailOpener=document.activeElement;
+    renderToolShare(null);
     state.detail=null; $('detail-title').textContent='기능 상세'; $('detail-kicker').textContent='P&T AI Square'; $('detail-feedback').hidden=true; $('detail-view').replaceChildren(el('p','loading','상세 정보를 확인하고 있어요…'));
     if (!dialog.open) dialog.showModal(); $('detail-close').focus({preventScroll:true});
     let result;
@@ -917,6 +1009,7 @@
   }
   function renderDetail(result, tab='intro') {
     state.detail=result; const item=result.item, root=$('detail-view');
+    renderToolShare(result);
     $('detail-title').textContent=item.name; const recommended = recommendationBadge(item, false); $('detail-kicker').replaceChildren(...(recommended ? [recommended] : []),typeBadge(item.type),el('span','',item.platform || ''));
     const top=el('div','detail-top'), identity=el('div','detail-identity'), identityText=el('div');
     identityText.append(el('strong','',item.org || '등록 조직 미지정'),el('p','',`등록자 · ${registrant(item)}`),metrics(item)); identity.append(symbol(item.type),identityText);
@@ -1076,9 +1169,9 @@
   }
   // Registration confirms the exact immutable draft from the explicit app submit.
   // Owner, KEY scope, digest, revision and duplicate checks stay on the server.
-  const publication = { loaded: false, allowed: false, busy: false, file: null, draft: null, requestId: null, extra: {}, existingExtra: {}, fileExtra: {}, fileFields: {}, existingFields: {}, manualFields: new Set(), fileSourceSelected: false, opener: null, origin: '' };
-  const publishFields = {name:'publish-name',desc:'publish-desc',platform:'publish-platform',type:'publish-type',guide:'publish-guide',orgId:'publish-org',categoryId:'publish-category',changes:'publish-changes',url:'publish-url',commandProject:'publish-command-project',commandUser:'publish-command-user'};
-  const publishFileFields = ['name','desc','platform','type','guide','changes'];
+  const publication = { loaded: false, allowed: false, busy: false, file: null, draft: null, requestId: null, extra: {}, existingExtra: {}, fileExtra: {}, fileFields: {}, existingFields: {}, existingToolId:null, fileExampleApplied:false, manualFields: new Set(), fileSourceSelected: false, opener: null, origin: '' };
+  const publishFields = {name:'publish-name',desc:'publish-desc',usageExample:'publish-usage-example',platform:'publish-platform',type:'publish-type',guide:'publish-guide',orgId:'publish-org',categoryId:'publish-category',changes:'publish-changes',url:'publish-url',commandProject:'publish-command-project',commandUser:'publish-command-user'};
+  const publishFileFields = ['name','desc','usageExample','platform','type','guide','changes'];
   const publishExtraFields = ['packageId','workTags','environment','workflow','installProfile'];
   const publishSelects = ['publish-target','publish-existing','publish-mode','publish-platform','publish-type','publish-org','publish-category'];
   const publishActionIds = ['publish-pick-file','publish-file-reapply','publish-prepare','publish-status','publish-review-open','publish-commit','publish-edit','publish-target-find'];
@@ -1112,6 +1205,13 @@
   }
   function publishMode() {
     const mode=$('publish-mode').value;
+    // A typed edit (including an intentional blank) survives a file swap. A
+    // saved example belongs to this tool, not to every new ZIP or URL.
+    if(!publication.manualFields.has('usageExample')){
+      const fromFile=mode==='file'&&publication.file?publication.fileFields.usageExample:undefined;
+      const example=publication.fileExampleApplied&&fromFile?fromFile:publication.existingFields.usageExample??fromFile;
+      setPublishField('usageExample',example??'');
+    }
     $('publish-file-panel').hidden=mode!=='file';$('publish-url-field').hidden=mode!=='url';$('publish-command-fields').hidden=mode!=='command';
     $('publish-existing-field').hidden=$('publish-target').value!=='update';$('publish-install-info').hidden=mode!=='file'||!publication.extra.installProfile;
     $('publish-file-reapply').hidden=mode!=='file'||!publication.file||!publication.fileExtra.packageId;
@@ -1164,20 +1264,31 @@
     if(!metadata||typeof metadata!=='object')return;
     // Choosing a different existing tool is an explicit replacement of defaults.
     const selectedFileFields=publication.fileFields;
+    publication.fileExampleApplied=false;
     publication.manualFields.clear();publication.fileFields={};publication.existingFields={};
     publication.existingExtra=publishExtra(metadata);
     for(const [key,id] of Object.entries(publishFields)) {
       const value=typeof metadata[key]==='string'?metadata[key]:'';
-      publication.existingFields[key]=value;setPublishField(key,value);
+      if(typeof metadata[key]==='string')publication.existingFields[key]=value;
+      setPublishField(key,value);
     }
-    if(typeOfBoolean(metadata.approval))document.querySelector(`input[name="publish-visibility"][value="${metadata.approval?'approval':'public'}"]`).checked=true;
+    for(const radio of document.querySelectorAll('input[name="publish-visibility"]')){
+      radio.checked=typeOfBoolean(metadata.approval)&&radio.value===(metadata.approval?'approval':'public');
+    }
     if(['file','url','command'].includes(metadata.mode)){$('publish-mode').value=metadata.mode;$('publish-mode').dispatchEvent(new Event('optionschanged'));}
     if(publication.file)fillFileMetadata({...publication.fileExtra,...selectedFileFields});
     else updatePublishExtra();
     publishMode();
   }
+  function clearExistingPublishTarget(){
+    if(!publication.existingToolId)return;
+    publication.existingToolId=null;
+    fillPublishMetadata({});
+    publishChanged();
+  }
   function typeOfBoolean(value){return typeof value==='boolean';}
   function resetPublish() {
+    publication.existingToolId=null;publication.fileExampleApplied=false;
     $('publish-form').reset();publication.file=null;publication.draft=null;publication.requestId=null;publication.extra={};publication.existingExtra={};publication.fileExtra={};
     publication.fileFields={};publication.existingFields={};publication.manualFields.clear();publication.fileSourceSelected=false;
     $('publish-file-name').textContent=state.hostFeatures.includes('publishUpload')?'파일을 끌어놓거나 선택하세요':'배포할 파일을 선택하세요';$('publish-file-help').textContent='ZIP · MD · AXEXTENSION · EXE · MSI · PS1 / 최대 64MB';
@@ -1188,6 +1299,7 @@
     $('publish-target-search').value='';
     const result=await rpc('publishOptions');
     publishOptions($('publish-existing'),result.candidates,'기존 도구 선택');
+    if(!$('publish-existing').value&&!publication.draft&&!publication.requestId)clearExistingPublishTarget();
     publication.allowed=result.canPublish===true;
   }
   async function openOwnUpdate(result,current,opener) {
@@ -1216,6 +1328,7 @@
     publishOptions($('publish-existing'),response.candidates,'기존 도구 선택');
     $('publish-target').value='update';$('publish-target').dispatchEvent(new Event('optionschanged'));
     $('publish-existing').value=String(result.item.id);$('publish-existing').dispatchEvent(new Event('optionschanged'));
+    publication.existingToolId=Number(result.item.id);
     fillPublishMetadata({...response.existing.metadata,changes:''});$('publish-access').hidden=true;$('publish-access').replaceChildren();publishMode();
     publishMessage('기존 도구를 선택했어요. 새 자료와 변경 내용을 확인한 뒤 등록하세요.');publishControls();
     $('publish-dialog').showModal();$('publish-close').focus({preventScroll:true});
@@ -1233,8 +1346,8 @@
       $('publish-access').hidden=publication.allowed;
       $('publish-access').replaceChildren();
       if(!publication.allowed){
-        $('publish-access').append(el('p','',result.notice||'도구 등록에는 업로드 권한이 포함된 연결 KEY가 필요합니다.'),button('웹에서 연결 KEY 확인','text-button',()=>rpc('host.openExternal',{url:state.baseUrl+'/local-access'})));
-        publishMessage('연결 설정에서 업로드 권한이 포함된 KEY로 연결한 뒤 다시 열어 주세요.');publication.loaded=false;
+        $('publish-access').append(el('p','',result.notice||'현재 연결에서는 도구를 등록할 수 없습니다.'),button('웹에서 연결 KEY 확인','text-button',()=>rpc('host.openExternal',{url:state.baseUrl+'/local-access'})));
+        publishMessage('개인 KEY로 다시 연결해 주세요. 문제가 계속되면 관리자에게 서버 버전을 확인해 주세요.');publication.loaded=false;
       }else publishMessage('창을 닫아도 이 화면에서 작성 중인 내용은 유지됩니다.');
       publishMode();
     });
@@ -1250,17 +1363,29 @@
   }
   $('publish-form').addEventListener('input',publishFormChanged);
   $('publish-form').addEventListener('change',publishFormChanged);
-  $('publish-target').addEventListener('change',()=>{publishMode();if($('publish-target').value==='update')publishAction(refreshMyTools);if($('publish-target').value==='new'){publication.existingExtra={};publication.existingFields={};updatePublishExtra();$('publish-existing').value='';$('publish-existing').dispatchEvent(new Event('optionschanged'));}});
+  $('publish-target').addEventListener('change',()=>{
+    if($('publish-target').value==='update')publishAction(refreshMyTools);
+    else{
+      clearExistingPublishTarget();
+      $('publish-existing').value='';$('publish-existing').dispatchEvent(new Event('optionschanged'));
+    }
+    publishMode();
+  });
   $('publish-mode').addEventListener('change',publishMode);
   $('publish-target-find').addEventListener('click',()=>publishAction(async()=>{
     const result=await rpc('publishOptions',{q:$('publish-target-search').value.trim()});
     publishOptions($('publish-existing'),result.candidates,'기존 도구 선택');publishChanged();
+    if(!$('publish-existing').value)clearExistingPublishTarget();
     publishMessage(result.candidates?.length?'검색한 도구 중 새 버전을 등록할 대상을 선택하세요.':'해당하는 내 도구가 없어요. 검색어를 바꿔 보세요.');
   }));
   $('publish-existing').addEventListener('change',()=>publishAction(async()=>{
-    if(!$('publish-existing').value)return;
-    const result=await rpc('publishOptions',{toolId:Number($('publish-existing').value)});
-    fillPublishMetadata(result.existing?.metadata);
+    const toolId=Number($('publish-existing').value);
+    if(publication.existingToolId!==toolId)clearExistingPublishTarget();
+    if(!toolId)return;
+    const result=await rpc('publishOptions',{toolId});
+    if(!result.canPublish||!result.existing?.metadata||Number(result.existing.toolId)!==toolId)throw Error('선택한 도구의 등록 정보를 확인하지 못했어요. 기존 도구를 다시 선택해 주세요.');
+    publication.existingToolId=toolId;
+    fillPublishMetadata(result.existing.metadata);
     if(publication.file)$('publish-mode').value='file';$('publish-mode').dispatchEvent(new Event('optionschanged'));publishMode();
     publishMessage('기존 도구의 설정을 불러왔어요. 새 자료·변경 내용과 공개 범위를 확인하세요.');
   }));
@@ -1271,7 +1396,7 @@
     const selected=file?await rpc('host.uploadFile',{file}):await rpc('host.pickFile');if(selected.cancelled)return;
     // A new picker choice revokes the old capability. Preserve all written
     // metadata, but never keep a now-unusable file selection after inspection fails.
-    publication.file=null;publication.fileSourceSelected=true;publication.fileExtra={};updatePublishExtra();publishChanged();
+    publication.file=null;publication.fileSourceSelected=true;publication.fileExampleApplied=false;publication.fileExtra={};updatePublishExtra();publishChanged();
     $('publish-file-name').textContent='선택한 파일을 확인하고 있어요…';
     let inspected;
     try{inspected=await rpc('inspectPublishSource',{fileToken:selected.fileToken});}
@@ -1336,17 +1461,24 @@
   $('publish-dialog').addEventListener('close',clearPublishDrag);
   $('publish-file-reapply').addEventListener('click',()=>{
     if(publication.busy||!publication.file||!publication.fileExtra.packageId)return;
-    for(const key of publishFileFields)publication.manualFields.delete(key);
+    for(const key of publishFileFields)if(key!=='usageExample')publication.manualFields.delete(key);
+    // Reapplying a legacy ZIP must not delete a manually written example.
+    if(publication.fileFields.usageExample){
+      publication.manualFields.delete('usageExample');
+      publication.fileExampleApplied=true;
+    }
     fillFileMetadata({...publication.fileExtra,...publication.fileFields});publishChanged();
-    publishMessage('ZIP의 이름·설명·사용 안내를 다시 적용했어요. 조직·분류·공개 범위는 그대로 유지됩니다.');
+    publishMessage('ZIP의 등록 정보를 다시 적용했어요. 조직과 업무 분류, 공개 범위는 그대로 유지됩니다.');
   });
   function publishPayload() {
     const target=$('publish-target').value, mode=$('publish-mode').value;
     if(!target)throw Error('새 도구인지, 기존 도구의 새 버전인지 선택해 주세요.');
-    if(target==='update'&&!$('publish-existing').value)throw Error('새 버전을 등록할 기존 도구를 선택해 주세요.');
+    if(target==='update'&&publication.existingToolId!==Number($('publish-existing').value))throw Error('새 버전을 등록할 기존 도구를 선택해 주세요.');
     if(mode==='file'&&!publication.file)throw Error('배포할 파일을 선택해 주세요.');
     const metadata={...(mode==='file'?publication.extra:publication.existingExtra),mode};
     for(const [key,id] of Object.entries(publishFields))metadata[key]=$(id).value.trim();
+    if([...metadata.usageExample].length>500)throw Error('AI 사용 예시는 500자 이내로 적어 주세요.');
+    if(!metadata.usageExample&&!publication.manualFields.has('usageExample')&&publication.existingFields.usageExample===undefined)delete metadata.usageExample;
     if(mode==='file'&&publication.fileExtra.packageId)for(const [key,label] of [['platform','사용 프로그램'],['type','기능 유형']]){
       if(publication.fileFields[key]&&metadata[key]!==publication.fileFields[key])throw Error(`${label}은(는) 선택한 ZIP의 값(${publication.fileFields[key]})과 일치해야 해요.`);
     }
@@ -1377,6 +1509,7 @@
     $('publish-review-title').textContent=committed?'플랫폼에 등록했어요.':status==='approved'?'등록할 내용을 확인했어요.':status==='expired'?'새 등록 내용을 준비해 주세요.':'등록 내용이 준비됐어요.';
     $('publish-review-text').textContent=committed?'웹과 앱에서 같은 도구를 확인할 수 있어요.':status==='approved'?'등록하기를 눌러 게시하세요.':status==='expired'?'내용 수정을 누른 뒤 다시 확인하면 새 검토 링크를 만들 수 있어요.':'선택한 대상과 공개 범위로 등록합니다. 결과 확인이 필요하면 등록 결과 확인을 눌러 주세요.';
     const metadata=draft.metadata||{},summary=$('publish-summary');summary.replaceChildren();
+    if(metadata.usageExample)summary.append(el('dt','','AI 사용 예시'),el('dd','',metadata.usageExample));
     for(const [label,value]of[['도구 이름',metadata.name||$('publish-name').value],['등록 대상',draft.toolId?`기존 도구 #${draft.toolId} · 새 버전`:'새 도구'],['배포 자료',draft.artifact?.name||metadata.url||(metadata.mode==='command'?'설치 명령어 안내':publication.file?.name)],['공개 범위',metadata.approval===true?'조회 승인 필요':metadata.approval===false?'전체 사용자':undefined],['등록 결과',committed&&draft.result?`도구 #${draft.result.id} · 버전 ${draft.result.version}`:undefined]])if(value)summary.append(el('dt','',label),el('dd','',value));
     publishControls();$('publish-review').scrollIntoView({block:'start'});
   }

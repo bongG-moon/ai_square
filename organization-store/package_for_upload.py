@@ -50,8 +50,8 @@ def create_upload(output, origin, *, source=HERE, vendor=CANONICAL, file_extensi
     )
     (output / '등록안내.txt').write_text(
         '직접 등록할 파일: ' + target.name + '\n\n'
-        '권장: 웹 AX Workspace → 파일 등록\n'
-        '이름: P&T AI Square 확장\n분류: 플러그인\n버전: ' + version + '\n'
+        'AX Workspace에서 기존 확장은 새 버전으로 올리고, 처음 올릴 때만 파일 등록을 선택하세요.\n'
+        '이름: P&T AI Square 확장\n분류: 확장 프로그램\n확장 버전: ' + version + '\n'
         + instructions +
         '업로드나 게시를 자동 수행하지 않았습니다. 공개 Git에는 서버 주소가 포함된 배포 파일을 올리지 마세요.\n', encoding='utf-8')
     return report

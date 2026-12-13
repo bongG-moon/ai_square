@@ -50,7 +50,7 @@ from pt_square_mcp.install import Installer, tree_digest, check_directory_identi
 from pt_square_mcp.profiles import validate_profile
 from pt_square_mcp.runtime import Runtime
 from pt_square_mcp.files import validate_publish_archive, sha256, SECRET_PATTERN
-from pt_square_mcp._vendor.package_contract import read_package, registration_fields
+from pt_square_mcp._vendor.package_contract import normalize_usage_example, read_package, registration_fields
 
 # -I excludes the script directory from module search. Load only this verified
 # extension's adjacent helper, never a same-named module in the user's folder.
@@ -58,7 +58,7 @@ _zip_spec = importlib.util.spec_from_file_location('ax_store_zip_install', impor
 zip_install = importlib.util.module_from_spec(_zip_spec)
 _zip_spec.loader.exec_module(zip_install)
 
-VERSION = '0.1.0'
+VERSION = '0.1.1'
 PUBLISH_ACCESS_DEADLINE = 6.0
 ACTIONS = frozenset({'status', 'connect', 'disconnect', 'options', 'catalog', 'detail', 'requestAccess', 'cancelAccessRequest',
                      'like', 'download', 'prepareInstallRequest', 'prepareInstall', 'install', 'installations', 'removeInstallationRecord',
@@ -67,7 +67,7 @@ ACTIONS = frozenset({'status', 'connect', 'disconnect', 'options', 'catalog', 'd
 PUBLISH_FIELDS = frozenset({'name', 'desc', 'owner', 'platform', 'type', 'guide', 'orgId',
                            'categoryId', 'approval', 'workTags', 'environment', 'changes',
                            'mode', 'url', 'commandProject', 'commandUser', 'packageId',
-                           'workflow', 'installProfile'})
+                           'workflow', 'installProfile', 'usageExample'})
 MAX_PUBLISH_BYTES = 64 * 1024 * 1024
 PUBLISH_SUFFIXES = {'.zip', '.md', '.axextension', '.exe', '.msi', '.ps1'}
 MAX_INPUT = 128 * 1024
@@ -954,7 +954,7 @@ class Store:
         user, key = identity.get('user') or {}, identity.get('key') or {}
         if required and (not capable or not isinstance(user.get('id'), str)
                          or not isinstance(key.get('id'), str) or not key['id']):
-            raise SquareError('웹의 KEY 화면에서 업로드 포함 권한을 확인하고 해당 KEY로 연결하세요.')
+            raise SquareError('현재 연결에서는 도구를 등록할 수 없습니다. 웹에서 개인 KEY를 확인해 다시 연결하고, 문제가 계속되면 관리자에게 서버 버전을 확인해 주세요.')
         return identity, {'origin': runtime.settings.url, 'config': str(runtime.settings.path),
                           'userId': user.get('id'), 'keyId': key.get('id')}
 
@@ -1123,6 +1123,12 @@ class Store:
         if not isinstance(metadata, dict) or set(metadata) - PUBLISH_FIELDS:
             raise SquareError('지원하는 등록 정보만 입력하세요.')
         values = dict(metadata)
+        # Omission keeps a legacy value. An explicit blank overrides the ZIP.
+        if 'usageExample' in values:
+            try:
+                values['usageExample'] = normalize_usage_example(values['usageExample'])
+            except ValueError as error:
+                raise SquareError(str(error)) from None
         target = payload.get('target')
         if target not in {'new', 'update'}:
             raise SquareError('새 도구 등록 또는 기존 도구 새 버전을 직접 선택하세요.')

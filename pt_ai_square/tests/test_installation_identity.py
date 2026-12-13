@@ -198,11 +198,15 @@ def test_command_search_requires_readable_current_skill_before_counts_and_facets
         guarded.setattr(identities, 'artifact_path', lambda *_: pytest.fail('No archive scan for commands'))
         assert lookup(owner, 'declared-name') == [tid]
         assert lookup(member, 'declared-name') == []
-        assert lookup(owner, 'declared') == []
+        assert lookup(owner, 'declared') == [tid]
+        assert lookup(member, 'declared') == []
         assert lookup(owner, 'forged-name') == []
     publish(owner, csrf, 'Skill', {'SKILL.md': skill('new-name')}, tid=tid, revision=1, approval=True)
     assert lookup(owner, 'declared-name') == []
+    assert lookup(owner, 'declared') == []
     assert lookup(owner, 'new-name') == [tid]
+    assert lookup(owner, 'new') == [tid]
+    assert lookup(member, 'new') == []
     assert lookup(member, 'new-name') == []
 
 

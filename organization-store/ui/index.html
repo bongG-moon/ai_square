@@ -31,13 +31,18 @@
   </section>
   <section id="catalog-view" hidden>
     <nav class="tabs" aria-label="P&amp;T AI Square 보기"><button type="button" data-tab="catalog" aria-current="page">둘러보기</button><button type="button" data-tab="installed">설치된 기능</button><button type="button" data-tab="updates">업데이트</button></nav>
-    <div id="catalog-toolbar" class="toolbar"><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="이름·기능·등록자로 검색" aria-label="이름·기능·업무·등록자 검색" maxlength="200" autocomplete="off"></label><select id="type-filter" aria-label="기능 유형"><option value="">모든 유형</option><option>Skill</option><option>MCP/Tool</option><option>플러그인/하네스</option></select><select id="org-filter" aria-label="조직"><option value="">모든 조직</option></select><select id="sort" aria-label="정렬"><option value="recommended">추천순</option><option value="newest">최신순</option><option value="realtime">최근 인기순</option><option value="cumulative">누적 인기순</option></select></div>
+    <div id="catalog-toolbar" class="toolbar">
+      <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="도구명, 설치 이름, 업무, 등록자 검색" aria-label="도구명, 설치 이름, 업무, 등록자 또는 초성 검색" aria-describedby="catalog-search-tip" maxlength="200" autocomplete="off"></label>
+      <select id="type-filter" aria-label="기능 유형"><option value="">모든 유형</option><option>Skill</option><option>MCP/Tool</option><option>플러그인/하네스</option></select><select id="org-filter" aria-label="조직"><option value="">모든 조직</option></select><select id="sort" aria-label="정렬"><option value="recommended">추천순</option><option value="newest">최신순</option><option value="realtime">최근 인기순</option><option value="cumulative">누적 인기순</option></select>
+      <p id="catalog-search-tip">설치 이름 일부나 초성으로도 찾을 수 있어요. 예를 들어 <code>week</code> 또는 <code>ㅈㄱㅂㄱㅅ</code>를 입력해 보세요.</p>
+    </div>
     <div class="results-heading"><p id="results-label">기능을 불러오는 중입니다.</p><button id="refresh" class="text-button" type="button">새로고침</button></div>
     <div id="results" class="card-grid" aria-live="polite"></div><button id="more" class="secondary more" type="button" hidden>더 보기</button>
     <p id="catalog-note" class="catalog-note">조회·좋아요·다운로드는 웹의 기록과 연결됩니다. 파일 다운로드와 실제 설치 상태는 구분해서 표시합니다.</p>
   </section>
   <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="detail-title">
-    <header class="detail-dialog-head"><div><p id="detail-kicker" class="detail-kicker"></p><h2 id="detail-title">기능 상세</h2></div><button id="detail-close" class="icon-button" type="button" aria-label="상세 닫기" title="상세 닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+    <header class="detail-dialog-head"><div class="detail-heading"><p id="detail-kicker" class="detail-kicker"></p><h2 id="detail-title">기능 상세</h2></div><div class="detail-header-actions"><span id="detail-share"></span><button id="detail-close" class="icon-button" type="button" aria-label="상세 닫기" title="상세 닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header>
+    <div id="detail-share-fallback" hidden></div>
     <div id="detail-view" class="detail-view"></div><p id="detail-feedback" class="detail-feedback" role="status" aria-live="polite" hidden></p>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><div class="confirm-body"><h2 id="confirm-title"></h2><div id="confirm-content"></div><div class="confirm-actions"><button id="confirm-no" class="secondary" type="button">취소</button><button id="confirm-yes" class="primary" type="button">확인</button></div></div></dialog>
@@ -56,6 +61,7 @@
         <section class="publish-section"><h3><span>2</span>기능과 사용 방법</h3>
           <label class="publish-field">도구 이름<input id="publish-name" maxlength="160" required placeholder="어떤 기능인지 알 수 있는 이름"></label>
           <label class="publish-field">설명<textarea id="publish-desc" rows="3" maxlength="4000" required placeholder="어떤 업무에서 무엇을 할 수 있는지 설명해 주세요."></textarea></label>
+          <label class="publish-field">AI 사용 예시 <span class="optional">선택</span><textarea id="publish-usage-example" rows="2" maxlength="500" placeholder="예) 첨부한 검사 기록에서 라인별 불량률을 높은 순으로 정리해 줘."></textarea><small>동료가 복사해 AI에게 바로 보낼 요청을 500자 이내로 적어 주세요. 개인정보나 비밀번호는 넣지 마세요.</small></label>
           <div class="publish-grid"><label class="publish-field">사용 프로그램<select id="publish-platform" aria-label="사용 프로그램"><option value="">프로그램 선택</option><option>Claude</option><option>ChatGPT</option><option>기타</option></select></label><label class="publish-field">기능 유형<select id="publish-type" aria-label="등록할 기능 유형"><option value="">유형 선택</option><option>Skill</option><option>MCP/Tool</option><option>플러그인/하네스</option></select></label></div>
           <label class="publish-field">설치·사용 안내<textarea id="publish-guide" rows="4" maxlength="30000" required placeholder="준비 사항, 설치 또는 연결 방법, 첫 사용 방법을 적어 주세요."></textarea></label>
           <div id="publish-install-info" class="publish-callout" hidden><strong>앱 직접 설치 정보</strong><p id="publish-install-summary"></p><label class="publish-keep"><input id="publish-keep-install" type="checkbox">이 설치 정보를 이번 배포에도 포함</label><small>설치 방식과 시작 파일이 새 자료에도 맞는지 확인하세요. 해제하면 등록된 자동 설치 정보를 제외합니다. 파일과 안내는 계속 제공됩니다.</small></div>
@@ -70,7 +76,7 @@
     </div>
     <footer class="publish-footer"><p id="publish-message" class="publish-message" role="status" aria-live="polite">창을 닫아도 이 화면에서 작성 중인 내용은 유지됩니다.</p><button id="publish-prepare" class="primary" type="button">등록하기</button><button id="publish-commit" class="primary" type="button" hidden disabled>등록하기</button></footer>
   </dialog>
-  <footer class="store-footer"><span id="workspace-context">전체 공간 또는 선택한 폴더에 설치할 수 있습니다.</span><span>AI Square 확장 프로그램 버전 0.1.0</span></footer>
+  <footer class="store-footer"><span id="workspace-context">전체 공간 또는 선택한 폴더에 설치할 수 있습니다.</span><span>AI Square 확장 프로그램 버전 0.1.1</span></footer>
 </main>
 <!--STORE_SCRIPT-->
 </body></html>

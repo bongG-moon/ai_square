@@ -82,7 +82,7 @@ class PackageTests(unittest.TestCase):
     def test_package_is_self_contained_exact_canonical_vendor_and_hashed(self):
         with zipfile.ZipFile(self.first['package']) as archive:
             manifest = json.loads(archive.read('extension.json'))
-            self.assertEqual(manifest['version'], '0.1.0')
+            self.assertEqual(manifest['version'], '0.1.1')
             self.assertEqual(set(archive.namelist()), set(manifest['files']) | {'extension.json'})
             for name, checksum in manifest['files'].items():
                 self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), checksum)

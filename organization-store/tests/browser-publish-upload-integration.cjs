@@ -23,7 +23,7 @@ const ui=fs.readFileSync(path.join(source,'ui/index.html'),'utf8')
   await page.goto('http://127.0.0.1:17360/');await page.addScriptTag({content:host});
   await page.evaluate(()=>{
    window.calls=[];window.uploaded=null;
-   const ext={id:'pt-ai-square.store',name:'P&T AI Square',version:'0.1.0',hostApi:1,actions:['status','options','catalog','publishOptions','inspectPublishSource']};
+   const ext={id:'pt-ai-square.store',name:'P&T AI Square',version:'0.1.1',hostApi:1,actions:['status','options','catalog','publishOptions','inspectPublishSource']};
    WorkspaceExtensions.mount({extensions:[ext],isClosed:()=>false,getContext:()=>({kind:'work',workspace:'C:\\dummy',sessionId:'s',title:'검증 업무'}),
     uploadFile:async(id,file)=>{window.uploaded={id,name:file.name,size:file.size,text:await file.text(),fileInstance:file instanceof File};return {cancelled:false,fileToken:'a'.repeat(43),name:file.name,size:file.size};},
     api:async(route,payload)=>{

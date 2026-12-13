@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "pt-ai-square.store",
   "name": "P&T AI Square",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "hostApi": 1,
   "entrypoint": "worker.py",
   "ui": "ui.html",

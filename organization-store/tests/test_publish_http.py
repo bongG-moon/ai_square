@@ -113,7 +113,7 @@ def test_registration_fresh_workers_native_file_context_http_browser_review(serv
         declaration = dict(schemaVersion=1, packageId='summary-helper', name='메모 요약', desc='요약 도구',
                            platform='Claude', type='Skill', entryPoint='SKILL.md', guideFile='GUIDE.md',
                            requiredFiles=['SKILL.md', 'GUIDE.md'], requirements=[], workTags=['문서'],
-                           environment='Windows', changes='설치 안내 보완',
+                           environment='Windows', changes='설치 안내 보완', usageExample='첨부한 문서를 요약해 줘.',
                            workflow=dict(steps=[dict(title='요약', description='첨부한 문서를 요약합니다.')]))
         with zipfile.ZipFile(source, 'w') as archive:
             archive.writestr('ai-square.json', json.dumps(declaration, ensure_ascii=False))
@@ -145,10 +145,12 @@ def test_registration_fresh_workers_native_file_context_http_browser_review(serv
         assert inspected['packageWarning'] == ''
         assert inspected['metadata']['guide'] == guide.strip()
         assert inspected['metadata']['workflow'] == declaration['workflow']
+        assert inspected['metadata']['usageExample'] == declaration['usageExample']
         assert inspected['metadata']['packageId'] == declaration['packageId']
         assert not {'orgId', 'categoryId', 'approval'} & inspected['metadata'].keys()
         metadata.update(inspected['metadata'])
         metadata['desc'] = '자동 입력 후 직접 다듬은 요약 설명'
+        metadata['usageExample'] = '첨부한 회의록을 세 줄로 요약해 줘.'
     pending = call('preparePublish', dict(target='new', requestId=str(uuid.uuid4()), metadata=metadata))
     assert pending['status'] == 'pending' and state['uploads'] == [source.read_bytes()]
     for key, value in metadata.items():

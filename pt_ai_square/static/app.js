@@ -2839,8 +2839,11 @@ actions['recommendation-info']=async b=>{
 
 function recommendationAdminControl(item){
  if(server.user.role!=='admin'||state.route!=='admin'||item.deleted)return '';
- const data=item.recommendationBadge||{},status=data.status==='needs_review'?'재확인 필요':data.active?'추천 중':'';
- return `<span class="ws-recommendation-control">${status?`<span class="ws-recommendation-status" data-status="${data.status==='needs_review'?'needs_review':'active'}">${esc(status)}</span>`:''}${button('recommendation-settings',icon('star')+' 추천 설정','sq-link',`type="button" data-id="${Number(item.id)}" aria-label="${esc(item.name)} 추천 설정"`)}</span>`;
+ const data=item.recommendationBadge||{},review=data.status==='needs_review',active=!review&&data.active===true;
+ const label=review?'재확인 필요':active?'추천 중':'추천하기';
+ const hint=review?'새 버전을 확인하고 다시 추천하거나 해제합니다.':active?'추천 이유를 수정하거나 추천을 해제합니다.':'추천 이유를 작성합니다.';
+ return button('recommendation-settings',icon('star')+label,'sq-link ws-recommendation-control',
+  `type="button" data-id="${Number(item.id)}" aria-label="${esc(item.name)} ${label}" aria-pressed="${active}" aria-haspopup="dialog" title="${hint}"${review?' data-status="needs_review"':''}`);
 }
 let recommendationEditor=null;
 function recommendationCurrent(s){return !!s&&recommendationEditor===s&&s.user===String(server.user.id)&&server.user.role==='admin';}
