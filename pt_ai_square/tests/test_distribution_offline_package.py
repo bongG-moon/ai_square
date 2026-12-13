@@ -58,6 +58,7 @@ def test_declared_zip_is_ready_without_credentials_network_or_installation(tmp_p
     output = tmp_path / 'release.zip'
     result = run_offline(source, output, home)
     assert result.returncode == 0, result.stderr
+    assert json.loads(original['ai-square.json'])['usageExample'] in result.stdout
     assert list(home.iterdir()) == []
     assert {p.relative_to(source).as_posix(): p.read_bytes()
             for p in source.rglob('*') if p.is_file()} == original
@@ -66,6 +67,25 @@ def test_declared_zip_is_ready_without_credentials_network_or_installation(tmp_p
         assert set(archive.namelist()) == set(original)
         assert {name: archive.read(name) for name in archive.namelist()} == original
     assert set(p.name for p in tmp_path.iterdir()) == {'prepared', 'empty-home', 'release.zip'}
+
+
+def test_offline_packaging_rejects_invalid_usage_examples_and_supports_old_packages(tmp_path):
+    source, original = source_files(tmp_path)
+    manifest = json.loads(original['ai-square.json'])
+    home = tmp_path / 'empty-home'
+    home.mkdir()
+    output = tmp_path / 'release.zip'
+    for invalid in ('가' * 501, 'bad\x00example', '\ud800', ['요청'], None):
+        manifest['usageExample'] = invalid
+        (source / 'ai-square.json').write_text(json.dumps(manifest), encoding='utf-8')
+        result = run_offline(source, output, home)
+        assert result.returncode != 0 and 'AI 사용 예시' in result.stderr + result.stdout
+        assert not output.exists()
+    del manifest['usageExample']
+    (source / 'ai-square.json').write_text(json.dumps(manifest), encoding='utf-8')
+    assert run_offline(source, output, home).returncode == 0
+    with ZipFile(output) as archive:
+        assert 'usageExample' not in json.loads(archive.read('ai-square.json'))
 
 
 def test_invalid_package_never_leaves_a_ready_archive_or_connection_state(tmp_path):

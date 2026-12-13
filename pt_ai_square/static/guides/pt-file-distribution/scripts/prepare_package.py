@@ -68,4 +68,8 @@ if __name__=='__main__':
         print(f"파일에 선언된 {identity['label']}: {identity['name']} ({identity['source']})")
     else:
         print(package['installationNameNotice'])
+    if package.get('usageExample'):
+        print('AI 사용 예시:', package['usageExample'])
+    elif package.get('format') != 'md':
+        print('AI 사용 예시가 없습니다. 원본에서 확인한 요청을 usageExample에 작성하거나 웹에서 입력하세요.')
     print('파일 구성만 확인했습니다. 코드 실행·의존성 설치·악성코드 검사는 하지 않았습니다.')

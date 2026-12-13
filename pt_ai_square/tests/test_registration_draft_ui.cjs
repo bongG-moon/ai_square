@@ -37,6 +37,7 @@ function setup(storage=new Map(),user='employee-a'){
 (async()=>{
  const h=setup();h.c.register();assert.match(h.html,/이 탭에 임시 보관/);
  h.input('name','품질 월간 보고서');h.input('desc','표를 정리합니다');h.input('workTags','보고서, 품질');
+ h.input('usageExample','지난달 불량 건수를 정리해 줘.\n건수가 많은 순서로 보여 줘.');
  h.c.captureDraft();h.c.runtime.step=2;h.c.wizard();h.input('guide','압축을 풀어 사용하세요');
  const file={name:'배포.zip',size:400};h.c.runtime.draft.file=file;h.c.wizard();h.c.closeModal();
  h.c.register();assert.equal(h.c.runtime.step,2);assert.equal(h.c.runtime.draft.name,'품질 월간 보고서');assert.equal(h.c.runtime.draft.file,file);assert.equal(h.c.runtime.draft.guide,'압축을 풀어 사용하세요');
@@ -47,6 +48,14 @@ function setup(storage=new Map(),user='employee-a'){
  h.c.runtime.draft.apiKey='secret-not-for-storage';h.c.runtime.draft.packageInspection={result:{raw:'not-for-storage'}};h.c.saveRegistrationDraft();
  const stored=[...h.storage.values()][0];assert.doesNotMatch(stored,/secret-not-for-storage|not-for-storage|"size"/);
  const reload=setup(h.storage);reload.c.register();assert.equal(reload.c.runtime.draft.name,'품질 월간 보고서');assert.equal(reload.c.runtime.draft.file,null);assert.equal(reload.c.runtime.step,2);assert.match(reload.html,/첨부파일은 다시 선택/);
+ assert.equal(reload.c.runtime.draft.usageExample,'지난달 불량 건수를 정리해 줘.\n건수가 많은 순서로 보여 줘.');
+ const deleted=setup(new Map(h.storage));deleted.c.register();deleted.input('usageExample','');
+ const reattach=setup(deleted.storage);reattach.c.register();
+ vm.runInContext(source('frontend_package.js'),reattach.c);
+ reattach.c.runtime.draft.file=file;
+ const inspect=reattach.c.inspectSelectedPackage(file);
+ reattach.requests.shift().resolve({recognized:true,metadata:{usageExample:'ZIP에서 가져온 내용'}});await inspect;
+ assert.equal(reattach.c.runtime.draft.usageExample,'','do not restore a cleared example on file reselection');
  // Identity and release targets never cross, even within the same tab storage.
  const other=setup(h.storage,'employee-b');other.c.register();assert.equal(other.c.runtime.draft.name,'');
  const switched=setup(new Map(h.storage));switched.c.register();switched.c.server.user.id='employee-b';await assert.rejects(switched.c.actions.publish(),/사용자가 바뀌었습니다/);assert.equal(switched.requests.length,0);switched.c.actions['resume-draft']();assert.equal(switched.c.runtime.draft,null);assert.equal(switched.dialog.open,false);
@@ -59,7 +68,9 @@ function setup(storage=new Map(),user='employee-a'){
  // A started POST is persisted before awaiting I/O, warns on reload, and cannot
  // be replaced by opening a different registration.
  const posting=setup();posting.c.register();posting.input('name','게시할 이름');posting.input('desc','게시할 소개');posting.c.runtime.draft.guide='안내';posting.c.runtime.draft.file=file;posting.c.runtime.step=3;posting.c.wizard();
+ posting.input('usageExample','이번 주의 성과를 정리해 줘.');
  phase='publish';const publish=posting.c.actions.publish();assert.equal(posting.requests[0].method,'POST');const requestId=posting.c.runtime.publishAttempt.id;
+ assert.equal(JSON.parse(posting.c.runtime.publishAttempt.signature).usageExample,'이번 주의 성과를 정리해 줘.');
  assert.equal(posting.unload().prevented,true);posting.c.register(12);assert.equal(posting.c.runtime.releaseId,null);
  const pendingStorage=new Map(posting.storage);
  posting.requests.shift().resolve({id:41,version:1});await publish;assert.equal(posting.storage.size,0);assert.equal(posting.c.runtime.draft,null);
@@ -71,6 +82,7 @@ function setup(storage=new Map(),user='employee-a'){
  phase='retry';const retry=pending.c.actions.publish();
  for(let i=0;i<3;i++){assert.equal(pending.requests[0].url,`/api/publish-requests/${requestId}`);pending.requests.shift().resolve({status:'unconfirmed'});await tick();}
  const retried=pending.requests.shift();assert.equal(retried.method,'POST');const metadata=JSON.parse(retried.body.parts.find(([k])=>k==='metadata')[1]);assert.equal(metadata.clientRequestId,requestId);
+ assert.equal(metadata.usageExample,'이번 주의 성과를 정리해 줘.');
  retried.resolve({id:41,version:1});await retry;assert.equal(pending.storage.size,0);
  // The previously published storage format is migrated once, without inventing
  // files or letting a cleared old entry resurrect after the new draft is deleted.

@@ -142,6 +142,9 @@ class Runtime:
         declared=(preview.get('metadata',{}) if preview is not None else
                   zip_metadata(source_path,self.settings.roots) if source_path else {})
         for key,value in declared.items():
+            # An explicit empty example clears it even when the ZIP has one.
+            if key == 'usageExample' and key in values:
+                continue
             if values.get(key) is None or (isinstance(values[key],str) and not values[key].strip()):
                 values[key]=value
         options=self.client.json('/api/catalog/options')

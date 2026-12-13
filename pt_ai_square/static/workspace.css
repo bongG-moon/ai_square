@@ -219,8 +219,13 @@
 #square-app .ws-timeline small{display:block;color:#9999a3;font-size:11px;margin-top:8px}
 #square-app .ws-timeline p{font-size:13px;color:#72727d;margin-top:12px}
 #square-app .sq-detail-top{flex-wrap:wrap;gap:15px}
-#square-app .sq-detail-top .sq-row-actions{flex-wrap:wrap}
+#square-app .sq-detail-top .sq-row-actions{flex-wrap:wrap;max-width:100%}
 #square-app .sq-detail-top .sq-secondary{font-size:12px;padding:10px 12px}
+@media(max-width:480px){
+ #square-app .sq-detail-top .sq-row-actions{width:100%}
+ #square-app .sq-detail-top .sq-row-actions>button{flex:1 1 auto;justify-content:center}
+ #square-app .sq-detail-top .sq-row-actions>.sq-primary{flex-basis:100%}
+}
 #square-app .sq-modal-head-actions{display:flex;align-items:center;gap:10px;flex:none}
 #square-app .sq-modal-head-actions .sq-tool-share{
  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:8px 13px;
@@ -642,23 +647,15 @@
 @media(max-width:520px){#square-app .ws-taxonomy-actions{gap:4px}#square-app .ws-taxonomy-actions .sq-secondary{padding-inline:8px}#square-app .ws-taxonomy-usage>div{padding:12px 10px}#square-app .ws-taxonomy-delete-actions button{flex:1}}
 
 /* Administration uses less vertical whitespace while preserving control sizes. */
-#square-app:has(#sq-workspace:not([hidden])>.ws-admin-summary) .sq-heading{padding-top:20px;padding-bottom:10px}
-#square-app:has(#sq-workspace:not([hidden])>.ws-admin-summary) .sq-heading h1{font-size:23px;line-height:1.35}
+#square-app:has(#sq-workspace:not([hidden])>.ws-admin-summary) .sq-heading{padding-top:22px;padding-bottom:18px}
 #square-app #sq-workspace:has(>.ws-admin-summary)>.ws-summary{grid-template-columns:repeat(3,max-content);padding-bottom:14px;row-gap:10px}
 #square-app #sq-workspace:has(>.ws-admin-summary) .ws-admin-summary>div{display:flex;align-items:center;gap:9px}
 #square-app #sq-workspace:has(>.ws-admin-summary) .ws-admin-summary span{margin-bottom:0;color:#666d7d}
 #square-app #sq-workspace:has(>.ws-admin-summary) .ws-admin-summary strong{font-size:18px;white-space:nowrap}
 #square-app #sq-workspace:has(>.ws-admin-summary) .ws-admin-summary strong small{margin-left:3px}
-#square-app .ws-admin-surface .ws-row-more{flex-shrink:0}
-#square-app .ws-admin-surface .ws-row-more summary{display:inline-grid;place-items:center;vertical-align:middle;width:40px;height:40px;cursor:pointer;list-style:none;border-radius:11px;letter-spacing:1px;color:#626e84}
-#square-app .ws-admin-surface .ws-row-more summary::-webkit-details-marker{display:none}
-#square-app .ws-admin-surface .ws-row-more summary:hover,#square-app .ws-admin-surface .ws-row-more[open] summary{background:#edf0f6;color:#2b3d5c}
-#square-app .ws-admin-surface .ws-row-more summary:focus-visible{outline:3px solid #4972df60;outline-offset:2px}
-#square-app #sq-workspace:has(>.ws-admin-summary) .ws-row-more button.ws-danger{vertical-align:middle;margin-left:6px;background:#fff6f5;border-color:#f1d4d2;color:#993e42!important}
 @media(max-width:600px){
  #square-app #sq-workspace:has(>.ws-admin-summary)>.ws-summary{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px}
  #square-app #sq-workspace:has(>.ws-admin-summary) .ws-admin-summary>div{flex-direction:column;align-items:flex-start;gap:3px;padding-left:8px}
- #square-app .ws-admin-surface .ws-row-more summary{width:44px;height:44px}
 }
 #square-app #sq-workspace:has(>.ws-admin-summary) .ws-surface{padding-bottom:12px}
 #square-app #sq-workspace:has(>.ws-admin-summary) .ws-tabs{padding-top:5px}
@@ -836,6 +833,10 @@
 #square-app .sq-detail-hero .sq-tool-intro{margin:0;color:#242c41;line-height:1.6;font-size:17px;font-weight:600;overflow-wrap:anywhere}
 #square-app .sq-first-use{display:grid;gap:4px;margin-top:14px;line-height:1.55;font-size:14px;color:#414966;overflow-wrap:anywhere}
 #square-app .sq-first-use strong{font-size:12px;color:#4862ad}
+#square-app .sq-usage-example{gap:8px}
+#square-app .sq-usage-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#square-app .sq-usage-example code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:inherit;color:#243e79;background:#fff;border:1px solid #e3e9f6;border-radius:10px;padding:10px 13px}
+#square-app .sq-usage-field textarea{min-height:84px;resize:vertical}
 #square-app .sq-installed-skill-name code,#square-app .ws-skill-preview code{user-select:all;overflow-wrap:anywhere;color:#274dbb}
 #square-app .sq-copy-name{font-size:12px;line-height:1.4;padding:5px 10px;border-radius:8px;border:1px solid #cddafb;background:#fff;color:#3053bc;font-weight:600;cursor:pointer}
 #square-app .sq-copy-name:hover{background:#eaf0ff}

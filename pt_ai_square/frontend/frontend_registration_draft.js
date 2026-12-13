@@ -2,7 +2,7 @@
 // File objects and inspection responses stay in memory; only allowlisted form data
 // goes to sessionStorage. Nothing is published by saving or restoring a draft.
 const registrationDrafts=new Map();
-const registrationFields=['name','desc','workTags','platform','type','org','orgId','category','categoryId','owner','visibility','audience','approval','mode','commandProject','commandUser','url','expectedRevision','guide','changes','environment','workflow','installProfile'];
+const registrationFields=['name','desc','usageExample','workTags','platform','type','org','orgId','category','categoryId','owner','visibility','audience','approval','mode','commandProject','commandUser','url','expectedRevision','guide','changes','environment','workflow','installProfile'];
 let registrationContext=null,registrationRendering=false;
 const registrationBase={register,captureDraft,wizard,openModal,closeModal,navigate};
 function registrationUser(){return String(server.user?.id||'');}
@@ -13,6 +13,7 @@ function removeLegacyRegistrationDraft(user,target){
  try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(!saved||typeof saved!=='object'||Array.isArray(saved))return;delete saved[String(target||'new')];if(Object.keys(saved).length)sessionStorage.setItem(key,JSON.stringify(saved));else sessionStorage.removeItem(key);}catch{}
 }
 function registrationDraftRevision(){return registrationContext?.revision??null;}
+function registrationUsageExampleEdited(){return registrationContext?.exampleEdited===true;}
 function clearRegistrationDraft(user=registrationUser(),target=runtime.releaseId,expectedRevision=undefined){
  const key=registrationKey(String(user),target||null),entry=registrationDrafts.get(key);
  let stored;try{stored=JSON.parse(sessionStorage.getItem(key)||'null');}catch{}
@@ -59,6 +60,8 @@ function saveRegistrationDraft(){
  if(identity!==c.savedIdentity||d.file!==c.savedFile){c.revision=Math.max(Date.now(),(c.revision||0)+1);c.savedIdentity=identity;c.savedFile=d.file;}
  const entry={draft:d,step:runtime.step,attempt:runtime.publishAttempt||null,context:c};registrationDrafts.set(c.key,entry);
  const stored={schema:1,user:c.user,target:c.target,savedAt:Date.now(),revision:c.revision,data,step:runtime.step,fileName:d.file?.name||c.fileName||'',pending:pending?{id:pending,signature:runtime.publishAttempt?.signature||c.signature,canCorrect:runtime.publishAttempt?.canCorrect===true}:null};
+ // A deliberate clear is different from an untouched blank when reattaching the ZIP.
+ if(c.exampleEdited)stored.exampleEdited=true;
  try{sessionStorage.setItem(c.key,JSON.stringify(stored));removeLegacyRegistrationDraft(c.user,c.target);c.storageFailed=false;}
  catch{c.storageFailed=true;}
  if(c.storageFailed)syncRegistrationDraftNotice();
@@ -94,6 +97,7 @@ function restoreRegistrationDraft(user,target){
  d.file=null;d.sample=false;d.packageInspection=null;
  const pending=stored.pending&&/^[a-f0-9-]{36}$/i.test(stored.pending.id||'')&&typeof stored.pending.signature==='string'?stored.pending:null;
  registrationContext={key,user,target,baseline:'',restored:true,revision:Number.isFinite(stored.revision)?stored.revision:stored.savedAt,fileName:String(stored.fileName||''),pending:pending?.id||null,signature:pending?.signature};
+ registrationContext.exampleEdited=stored.exampleEdited===true;
  runtime.draft=d;runtime.step=d.mode==='file'?Math.min(Number(stored.step)||1,2):Math.max(1,Math.min(Number(stored.step)||1,3));
  runtime.publishAttempt=pending?{id:pending.id,signature:pending.signature,target,file:null,uncertain:true,restored:true,canCorrect:pending.canCorrect===true}:null;
  return true;
@@ -174,6 +178,7 @@ actions['registration-check-result']=async()=>{
 for(const eventName of ['input','change'])root.addEventListener(eventName,event=>{
  const field=event.target;if(!field.closest?.('#sq-register-form')||!runtime.draft)return;
  runtime.draftChangeSequence=(runtime.draftChangeSequence||0)+1;
+ if(field.name==='usageExample'&&registrationContext)registrationContext.exampleEdited=true;
  if(field.name==='org'||field.name==='category'){
   const rows=field.name==='org'?organizations:server.categories;
   runtime.draft[field.name+'Id']=rows?.find(row=>row.name===field.value)?.id;

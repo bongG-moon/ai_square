@@ -12,7 +12,7 @@ from .storage import db, next_id, audit_event, stage_upload, artifact_path, used
 from . import activity
 from . import activity_history as activity_reports
 from .request_files import stage_attachments, attachment_path, public_attachments, cleanup_unreferenced_attachments
-from .package_contract import registration_fields, normalize_workflow
+from .package_contract import registration_fields, normalize_usage_example, normalize_workflow
 from .storage_capacity import snapshot as storage_snapshot
 from . import post_commit
 from . import permanent_delete
@@ -103,7 +103,14 @@ def metadata(raw, existing=None):
     if not isinstance(tags, list) or any(not isinstance(x, str) for x in tags): raise BadRequest('관련 업무를 확인해 주세요.')
     data['workTags'] = list(dict.fromkeys(' '.join(x.split()) for x in tags if x.strip()))
     if len(data['workTags']) > 8 or any(len(x) > 30 for x in data['workTags']): raise BadRequest('관련 업무는 최대 8개, 각 30자입니다.')
-    try: data['workflow']=normalize_workflow(raw.get('workflow'))
+    try:
+        data['workflow']=normalize_workflow(raw.get('workflow'))
+        # Keep explicit blanks through draft validation and commit so the ZIP's
+        # original example does not reappear. Legacy uploads omit this field.
+        if 'usageExample' in raw:
+            data['usageExample'] = normalize_usage_example(raw['usageExample'])
+        elif existing and 'usageExample' in existing:
+            data['usageExample'] = existing['usageExample']
     except ValueError as error: raise BadRequest(str(error)) from None
     data['installProfile']=normalize_install_profile(raw.get('installProfile'))
     return data
@@ -454,7 +461,12 @@ def publish_prepared(raw, artifact, tid=None, *, cleanup_on_failure=True, draft_
             package=artifact.get('package')
             identity=identity_fields(t,package)
             data=publication_data(raw,artifact,t)
-            fingerprint=hashlib.sha256(json.dumps(dict(target=tid,data=data,sha=artifact['sha'],url=artifact['url'],commands=artifact.get('commands',{})),sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+            # The web form treats an empty example and a missing one as the
+            # same published content. Keep retries of legacy requests valid.
+            identity_data = data.copy()
+            if not identity_data.get('usageExample'):
+                identity_data.pop('usageExample', None)
+            fingerprint=hashlib.sha256(json.dumps(dict(target=tid,data=identity_data,sha=artifact['sha'],url=artifact['url'],commands=artifact.get('commands',{})),sort_keys=True,ensure_ascii=False).encode()).hexdigest()
             def replay():
                 existing=db().tools.find_one({'versions.publishRequest.key':request_key})
                 if not existing: return None

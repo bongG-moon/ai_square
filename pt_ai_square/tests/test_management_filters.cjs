@@ -120,12 +120,22 @@ test('installation-name search accepts current identities and only falls back wh
   tool(7,{installedSkillName:'suppressed-legacy',installationIdentity:{kind:'mcp',name:'wrong-kind',release:1}}),
   tool(8,{access:'none',installationIdentity:{kind:'skill',name:'redacted-name',release:1}}),
  ]);
- for(const [query,id] of [['CURRENT-SKILL',1],['current-mcp',2],['current-plugin',3],['legacy-skill',4]]){
+ for(const [query,id] of [['CURRENT-SKILL',1],['/rent-ski',1],['/LEG',4],['current-mcp',2],['current-plugin',3],['legacy-skill',4]]){
   submit(h,{query});assert.deepEqual(rowIds(h.workspace.innerHTML),[id]);
  }
- for(const query of ['stale-skill','wrong-kind','suppressed-legacy','redacted-name']){
+ for(const query of ['stale-skill','wrong-kind','suppressed-legacy','redacted-name','/redacted','/','/current-mcp']){
   submit(h,{query});assert.deepEqual(rowIds(h.workspace.innerHTML),[],query);
  }
+});
+
+test('admin supports Korean initials, mixed text and literal punctuation in active filters',()=>{
+ const h=setup([tool(1,{name:'주간 보고서',registrantName:'최한결'}),tool(2,{name:'주간 보고서',org:'운영팀'}),tool(3,{name:'영업 현황'})]);
+ for(const query of ['ㅈㄱㅂㄱㅅ','ᄌᄀᄇᄀᄉ','주간ㅂㄱㅅ','ㅈㄱ ㅂㄱㅅ']){
+  submit(h,{query,org:'기술팀'});assert.deepEqual(rowIds(h.workspace.innerHTML),[1]);
+ }
+ submit(h,{query:'ㅊㅎㄱ'});assert.deepEqual(rowIds(h.workspace.innerHTML),[1]);
+ submit(h,{query:'ㅂㄱㅅ ㅈㄱ'});assert.deepEqual(rowIds(h.workspace.innerHTML),[],'spaced initials form one ordered phrase');
+ submit(h,{query:'ㅈ.+'});assert.deepEqual(rowIds(h.workspace.innerHTML),[]);
 });
 
 test('filtering includes matches beyond the unfiltered first page and page actions obey filtered bounds',()=>{

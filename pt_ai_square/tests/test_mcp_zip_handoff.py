@@ -8,6 +8,40 @@ from .test_local_mcp import FakeClient, Runtime, SquareError, inspect, package, 
 from .test_package_declaration import bundle, declaration
 
 
+@pytest.mark.parametrize('override', [None, '두 달의 합계를 비교해 줘.', ''])
+def test_zip_usage_example_can_be_reused_edited_or_cleared(settings, tmp_path, override):
+    client = FakeClient()
+    runtime = Runtime(settings, client=client, home=tmp_path)
+    source = settings.roots[0] / '분석.zip'
+    example = '표에 있는 값을 월별로 더해 줘.'
+    original = bundle(declaration(usageExample=example))
+    source.write_bytes(original)
+    review = runtime.prepare_publish({}, str(source), 'review')
+    assert review['metadata']['usageExample'] == example
+    options = dict(orgId='org', categoryId='cat', approval=False)
+    if override is not None:
+        options['usageExample'] = override
+    runtime.prepare_publish(options, str(source), 'new')
+    metadata, uploaded = client.drafts[0]
+    assert metadata['usageExample'] == (example if override is None else override)
+    assert uploaded == source.read_bytes() == original
+
+
+def test_folder_publish_includes_usage_example_in_new_zip(settings, tmp_path):
+    source = settings.roots[0] / 'weekly-report'
+    source.mkdir()
+    (source / 'SKILL.md').write_text('---\nname: weekly-report\n---\n# Weekly report', encoding='utf-8')
+    example = '첨부한 메모로 주간 보고서 초안을 만들어 줘.'
+    metadata = dict(name='주간 보고서 작성', desc='메모를 보고서로 정리합니다.', type='Skill',
+                    platform='Claude', guide='스킬 폴더에 추가하세요.', packageId='weekly-report',
+                    entryPoint='SKILL.md', usageExample=example)
+    artifact, info = package(source, metadata, settings.roots, tmp_path / 'prepared')
+    assert info['usageExample'] == example
+    with zipfile.ZipFile(artifact) as archive:
+        assert json.loads(archive.read('ai-square.json'))['usageExample'] == example
+    assert not (source / 'ai-square.json').exists()
+
+
 def test_declared_zip_completes_only_missing_fields(settings, tmp_path):
     client = FakeClient()
     runtime = Runtime(settings, client=client, home=tmp_path)

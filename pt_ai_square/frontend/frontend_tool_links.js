@@ -60,9 +60,7 @@ async function copyToolShareLink(trigger) {
  announce('선택한 주소를 Ctrl+C 또는 복사 메뉴로 복사하세요.');
 }
 
-actions['copy-installation-name']=async trigger=>{
- const code=trigger.closest('#sq-installed-skill-name,.sq-install-prompt')?.querySelector('code');
- const copied=trigger.closest('.sq-install-prompt')?'설치 요청을 복사했습니다.':'이름을 복사했습니다.';
+async function copyDetailText(code,copied){
  if(!code||!code.isConnected||!$('#sq-dialog')?.open)return;
  try{
   if(navigator.clipboard?.writeText){
@@ -76,7 +74,10 @@ actions['copy-installation-name']=async trigger=>{
  range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
  try{if(document.execCommand?.('copy')){selection.removeAllRanges();announce(copied);return;}}catch{}
  announce('선택한 내용을 Ctrl+C 또는 복사 메뉴로 복사하세요.');
-};
+}
+actions['copy-usage-example']=trigger=>copyDetailText(trigger.closest('.sq-usage-example')?.querySelector('code'),'AI 사용 예시를 복사했습니다.');
+actions['copy-installation-name']=trigger=>copyDetailText(trigger.closest('#sq-installed-skill-name,.sq-install-prompt')?.querySelector('code'),
+ trigger.closest('.sq-install-prompt')?'설치 요청을 복사했습니다.':'이름을 복사했습니다.');
 
 actions['copy-tool-link'] = copyToolShareLink;
 

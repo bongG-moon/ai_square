@@ -9,7 +9,17 @@ const Core={
  normalizeSearch:value=>String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,''),
  normalizeTags:value=>{const seen=new Set();return (Array.isArray(value)?value:String(value??'').split(/[,，\n]/)).map(t=>String(t).trim().replace(/\s+/g,' ')).filter(t=>{const key=Core.normalizeSearch(t);if(!key||seen.has(key))return false;seen.add(key);return true;});},
  tagError:value=>{const tags=Core.normalizeTags(value);return tags.length>8?'관련 업무는 최대 8개까지 입력해 주세요.':tags.some(t=>t.length>30)?'관련 업무 하나는 30자 이내로 입력해 주세요.':'';},
- filter:(items,f)=>items.filter(x=>!x.hidden&&(f.platform==='전체'||x.platform===f.platform)&&(f.org==='전체 조직'||x.org===f.org)&&(f.type==='전체'||x.type===f.type)&&(f.category==='모든 업무'||x.category===f.category)&&(!f.query||[x.name,x.desc,x.registrantName,x.owner,x.org,x.type,x.category,...(x.workTags||[])].some(value=>Core.normalizeSearch(value).includes(Core.normalizeSearch(f.query))))),
+ filter:(items,f)=>{
+  // Demo data is searched in memory. Apply the same access and initial matching as the live catalog.
+  const term=Core.normalizeSearch(f.query),matches=term&&localSearchTerm(term);
+  return items.filter(x=>{
+   if(x.hidden||f.platform!=='전체'&&x.platform!==f.platform||f.org!=='전체 조직'&&x.org!==f.org||f.type!=='전체'&&x.type!==f.type||f.category!=='모든 업무'&&x.category!==f.category)return false;
+   if(!term)return true;
+   const identity=toolInstallationIdentity(x);
+   if(term.startsWith('/'))return term.length>1&&identity?.kind==='skill'&&Core.normalizeSearch(identity.name).includes(term.slice(1));
+   return [x.name,x.desc,x.registrantName,x.owner,x.org,x.type,x.category,identity?.name,...(x.workTags||[])].some(value=>matches(Core.normalizeSearch(value)));
+  });
+ },
  sort:(items,order)=>[...items].sort((a,b)=>order==='downloads'?b.downloads-a.downloads:order==='recent'?b.created-a.created:order==='name'?a.name.localeCompare(b.name,'ko'):a.editorial-b.editorial),
  pages:(length,page,size)=>({page:Math.max(0,Math.min(page,Math.max(0,Math.ceil(length/size)-1))),count:Math.max(1,Math.ceil(length/size))}),
  canDelete:(item,v)=>!v.deleted&&v.n!==item.active&&v.n!==item.fallback&&!v.refs,
@@ -144,6 +154,14 @@ function navigate(route,sort){runtime.token++;runtime.busy=false;state.route=rou
 function openModal(title,kicker,html){if(!$('#sq-dialog').open)runtime.returnFocus=document.activeElement;$('#sq-dialog-title').textContent=title;$('#sq-dialog-kicker').textContent=kicker;$('#sq-dialog-body').innerHTML=html;$('#sq-modal-status').textContent='';if(!$('#sq-dialog').open)$('#sq-dialog').showModal();$('#sq-dialog-body').scrollTop=0;mountIcons();schedule();}
 function closeModal(){if($('#sq-confirm').open)$('#sq-confirm').close();$('#sq-dialog').close();runtime.returnFocus?.isConnected&&runtime.returnFocus.focus({preventScroll:true});schedule();}
 function ask(title,copy,action,label='확인',extra=''){runtime.confirm=action;$('#sq-confirm-title').textContent=title;$('#sq-confirm-copy').textContent=copy;$('#sq-confirm-extra').innerHTML=extra;$('#sq-confirm-go').textContent=label;$('#sq-confirm').showModal();mountIcons();}
+function usageExampleField(value){
+ return `<label class="sq-field wide sq-usage-field"><span>AI 사용 예시 (선택)</span><textarea name="usageExample" maxlength="500" rows="3" placeholder="예: 이번 주 업무 메모에서 완료한 일과 다음 주 계획을 나눠서 주간 보고서로 정리해 줘.">${esc(value||'')}</textarea><small>동료가 복사해 AI에게 보낼 요청을 500자 이내로 적어 주세요. 실제 개인정보나 비밀번호는 넣지 마세요.</small></label>`;
+}
+function usageExampleHTML(value,preview=false){
+ const example=value?.trim();
+ if(!example)return '';
+ return `<div class="sq-first-use sq-usage-example"><div class="sq-usage-heading"><strong>AI 사용 예시</strong>${preview?'':'<button type="button" class="sq-copy-name" data-action="copy-usage-example" aria-label="AI 사용 예시 복사">예시 복사</button>'}</div><code>${esc(example)}</code></div>`;
+}
 function detail(id,tab='intro'){
  const x=getItem(id);runtime.detailId=x.id;runtime.detailTab=tab;
  const tabs=[['intro','소개'],['connect','설치·연결'],['versions','버전'],['comments','의견']].map(([value,label])=>button('detail-tab',label,'',`data-tab="${value}" aria-pressed="${tab===value}"`)).join('');
@@ -151,9 +169,9 @@ function detail(id,tab='intro'){
  if(tab==='intro'){
   const first=x.workflow?.steps?.[0],identity=toolInstallationIdentity(x);
   const request=identity?.kind==='skill'?'/'+identity.name+' 사용하려면 어떤 자료가 필요해?':'“'+x.name+'”을 사용하려면 어떤 자료가 필요해?';
-  const suggestion=x.access!=='approved'?'':first?
+  const suggestion=x.access!=='approved'?'':usageExampleHTML(x.usageExample)||(first?
    `<div class="sq-first-use"><strong>첫 단계</strong><span>${esc(first.title)}${first.description?' — '+esc(first.description):''}</span></div>`:
-   `<div class="sq-first-use"><strong>설치 후 이렇게 물어보세요</strong><span>${esc(request)}</span></div>`;
+   `<div class="sq-first-use"><strong>설치 후 이렇게 물어보세요</strong><span>${esc(request)}</span></div>`);
   content=`<div class="sq-detail-hero"><p class="sq-tool-intro">${esc(x.desc)}</p>${suggestion}</div><div class="sq-two-col"><dl class="sq-meta"><dt>사용 프로그램</dt><dd>${esc(x.platform)}</dd><dt>공유 유형</dt><dd>${esc(x.type)}</dd><dt>등록 조직</dt><dd>${esc(x.org)}</dd><dt>담당자</dt><dd>${esc(x.owner)}</dd></dl><dl class="sq-meta"><dt>현재 배포</dt><dd>v${x.active} · ${x.updatePaused?'자동 업데이트 보류':'배포 정보 API 제공'}</dd><dt>공개 범위</dt><dd>${esc(x.visibility)}</dd><dt>사용 권한</dt><dd>${x.approval?'담당자 승인 필요':'사내 사용자'}</dd><dt>지원 수준</dt><dd>${esc(x.support)}</dd></dl></div>`;
  }
  if(tab==='intro')content+=`<section class="sq-related-work"><h3>관련 업무</h3>${tagChips(x.workTags)||'<p class="sq-note">등록된 관련 업무가 없습니다.</p>'}</section>`;
@@ -168,7 +186,7 @@ function detail(id,tab='intro'){
   }
   if(!gated&&x.mode==='zip'&&['declared','skill_candidate'].includes(x.installationHint?.method)){
    const prompt='AI SQUARE에서 “'+x.name+'” (도구 ID '+x.id+') 설치를 준비해 줘. 설치 전에 위치와 변경할 파일을 보여 줘.';
-   content+=`<div class="sq-callout sq-install-prompt"><strong>MCP로 설치하려면</strong><p>AI SQUARE MCP가 연결된 채팅에 이렇게 요청하세요.</p><code>${esc(prompt)}</code><button type="button" class="sq-copy-name" data-action="copy-installation-name" aria-label="설치 요청 복사">요청 복사</button></div>`;
+   content+=`<div class="sq-callout sq-install-prompt"><strong>AI SQUARE MCP로 설치하려면</strong><p>AI SQUARE MCP가 연결된 채팅에 이렇게 요청하세요.</p><code>${esc(prompt)}</code><button type="button" class="sq-copy-name" data-action="copy-installation-name" aria-label="설치 요청 복사">요청 복사</button></div>`;
   }
   if(x.guide)content+=`<div class="sq-callout"><strong>등록자가 제공한 안내</strong><br>${esc(x.guide).replace(/\n/g,'<br>')}</div>`;
   if(x.updatePaused)content+='<div class="sq-callout">현재 배포는 이전 버전으로 복구한 상태입니다. 자동 업데이트 재개 전 점검이 필요합니다.</div>';
@@ -178,16 +196,16 @@ function detail(id,tab='intro'){
  openModal(x.name,`${x.type} · ${x.platform}`,`<div class="sq-detail-top"><div class="sq-detail-id"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(x.icon)}</span><div><strong>${esc(x.org)} · ${esc(x.owner)}</strong><p>다운로드 ${num(x.downloads)} · 좋아요 ${num(x.likes+(state.liked.has(x.id)?1:0))}</p></div></div><div class="sq-row-actions">${button('like',icon('heart')+`<span data-like-label>${state.liked.has(x.id)?'좋아요 취소':'좋아요'}</span><span data-like-count>${num(x.likes+(state.liked.has(x.id)?1:0))}</span>`,'sq-secondary sq-detail-like',`type="button" data-id="${x.id}" aria-pressed="${state.liked.has(x.id)}"`)}${tab==='connect'?'':button('detail-tab',x.approval&&x.access!=='approved'?'사용 권한 확인':x.mode==='server'?'연결 방법':x.mode==='command'?'설치 명령어':'설치 및 다운로드','sq-primary','data-tab="connect"')}</div></div><div class="sq-tabs" aria-label="도구 상세 탭">${tabs}</div>${content}`);
 }
 function requestAccess(){const x=getItem(runtime.detailId);openModal('사용 권한 신청',x.name,`<div class="sq-callout">신청 도구: <strong>${esc(x.name)}</strong><br>승인 담당: ${esc(x.org)} · ${esc(x.owner)}</div><form id="sq-access-form"><label class="sq-field"><span>사용 목적</span><textarea name="reason" required placeholder="예: 장비 이력 검토를 위해 관련 매뉴얼을 검색하려고 합니다."></textarea></label><div class="sq-callout">도구 사용 권한과 데이터 접근 권한은 다릅니다. 실제 데이터 범위는 원본 시스템에서 확인합니다.</div><div class="sq-actions">${button('detail','돌아가기','sq-secondary',`data-id="${x.id}"`)}<button class="sq-primary cursor-interaction">신청하기</button></div></form>`);}
-function freshDraft(x){return {name:x?.name||'',desc:x?.desc||'',workTags:(x?.workTags||[]).join(', '),platform:x?.platform||'Claude',type:x?.type||'Skill',org:x?.org||server.user.org,category:x?.category||'공통 업무',owner:x?.owner||server.user.name,visibility:x?.visibility||'전체 공개',audience:[...(x?.audience||[])],approval:x?.approval||false,mode:x?.mode==='command'?'command':x?.mode==='server'?'url':'file',commandProject:x?.versions?.find(v=>v.n===x.active)?.commands?.project||'',commandUser:x?.versions?.find(v=>v.n===x.active)?.commands?.user||'',url:x?.url||'',expectedRevision:x?.revision,file:null,guide:x?.guide||'',changes:'',sample:false,environment:x?.environment||'Windows · Claude Code'};}
+function freshDraft(x){return {name:x?.name||'',desc:x?.desc||'',usageExample:x?.usageExample||'',workTags:(x?.workTags||[]).join(', '),platform:x?.platform||'Claude',type:x?.type||'Skill',org:x?.org||server.user.org,category:x?.category||'공통 업무',owner:x?.owner||server.user.name,visibility:x?.visibility||'전체 공개',audience:[...(x?.audience||[])],approval:x?.approval||false,mode:x?.mode==='command'?'command':x?.mode==='server'?'url':'file',commandProject:x?.versions?.find(v=>v.n===x.active)?.commands?.project||'',commandUser:x?.versions?.find(v=>v.n===x.active)?.commands?.user||'',url:x?.url||'',expectedRevision:x?.revision,file:null,guide:x?.guide||'',changes:'',sample:false,environment:x?.environment||'Windows · Claude Code'};}
 function register(id){runtime.releaseId=id?Number(id):null;runtime.draft=freshDraft(id?getItem(id):null);runtime.step=1;wizard();}
 function captureDraft(){const form=$('#sq-register-form');if(!form)return;const d=runtime.draft;for(const [key,value]of new FormData(form).entries()){if(key!=='artifact'&&key!=='audience'&&key!=='approval')d[key]=String(value);}if(runtime.step===1){d.approval=form.elements.approval.checked;d.audience=[...form.querySelectorAll('[name=audience]:checked')].map(e=>e.value);}}
 function wizard(){
  const d=runtime.draft,step=runtime.step,x=runtime.releaseId?getItem(runtime.releaseId):null,nextVersion=x?Math.max(...x.versions.map(v=>v.n))+1:1;
  const steps=`<div class="sq-wizard-steps">${['기본 정보','파일·연결','확인·게시'].map((label,i)=>`<span class="${step===i+1?'active':''}"><b>${i+1}</b>${label}</span>`).join('')}</div>`;
  let content='';
- if(step===1)content=`<div class="sq-form-grid"><label class="sq-field wide"><span>도구 이름 *</span><input name="name" value="${esc(d.name)}" maxlength="50" placeholder="예: 주간 보고서 작성" required></label><label class="sq-field wide"><span>한 줄 소개 *</span><textarea name="desc" maxlength="200" placeholder="어떤 업무를 어떻게 도와주는지 적어주세요." required>${esc(d.desc)}</textarea></label>${workTagField(d.workTags)}<label class="sq-field"><span>사용 프로그램</span><select name="platform">${options(['Claude','ChatGPT','기타'],d.platform)}</select></label><label class="sq-field"><span>공유 유형</span><select name="type">${options(['MCP/Tool','Skill','플러그인/하네스'],d.type)}</select></label><label class="sq-field"><span>등록 조직</span><select name="org">${options(organizations.filter(o=>server.user.role==='admin'||o.name==='공통'||o.name===server.user.org).map(o=>o.name),d.org)}</select></label><label class="sq-field"><span>업무 분야</span><select name="category">${options(['공통 업무','제조','장비','기술'],d.category)}</select></label><label class="sq-field"><span>담당자 *</span><input name="owner" value="${esc(d.owner)}" required></label><label class="sq-field"><span>목록 공개 범위</span><select name="visibility">${options(['전체 공개','선택 조직'],d.visibility)}</select></label><div class="sq-field wide" id="sq-audience" ${d.visibility==='선택 조직'?'':'hidden'}><span>열람할 수 있는 조직</span><div class="sq-choice-row">${organizations.map(o=>`<label><input type="checkbox" name="audience" value="${esc(o.name)}" ${d.audience.includes(o.name)?'checked':''}>${esc(o.name)}</label>`).join('')}</div></div><div class="sq-field wide"><span>사용 승인</span><label class="sq-choice-row"><input type="checkbox" name="approval" ${d.approval?'checked':''}>사용 전 담당자의 승인이 필요합니다.</label><small>목록을 볼 수 있는 사람과 실제 사용할 수 있는 사람을 따로 정합니다.</small></div></div><div class="sq-callout">Skill에는 지침 문서뿐 아니라 Python 코드와 참고 자료도 포함할 수 있습니다. 함께 쓰는 파일은 ZIP으로 묶어주세요.</div>`;
+ if(step===1)content=`<div class="sq-form-grid"><label class="sq-field wide"><span>도구 이름 *</span><input name="name" value="${esc(d.name)}" maxlength="50" placeholder="예: 주간 보고서 작성" required></label><label class="sq-field wide"><span>한 줄 소개 *</span><textarea name="desc" maxlength="200" placeholder="어떤 업무를 어떻게 도와주는지 적어주세요." required>${esc(d.desc)}</textarea></label>${usageExampleField(d.usageExample)}${workTagField(d.workTags)}<label class="sq-field"><span>사용 프로그램</span><select name="platform">${options(['Claude','ChatGPT','기타'],d.platform)}</select></label><label class="sq-field"><span>공유 유형</span><select name="type">${options(['MCP/Tool','Skill','플러그인/하네스'],d.type)}</select></label><label class="sq-field"><span>등록 조직</span><select name="org">${options(organizations.filter(o=>server.user.role==='admin'||o.name==='공통'||o.name===server.user.org).map(o=>o.name),d.org)}</select></label><label class="sq-field"><span>업무 분야</span><select name="category">${options(['공통 업무','제조','장비','기술'],d.category)}</select></label><label class="sq-field"><span>담당자 *</span><input name="owner" value="${esc(d.owner)}" required></label><label class="sq-field"><span>목록 공개 범위</span><select name="visibility">${options(['전체 공개','선택 조직'],d.visibility)}</select></label><div class="sq-field wide" id="sq-audience" ${d.visibility==='선택 조직'?'':'hidden'}><span>열람할 수 있는 조직</span><div class="sq-choice-row">${organizations.map(o=>`<label><input type="checkbox" name="audience" value="${esc(o.name)}" ${d.audience.includes(o.name)?'checked':''}>${esc(o.name)}</label>`).join('')}</div></div><div class="sq-field wide"><span>사용 승인</span><label class="sq-choice-row"><input type="checkbox" name="approval" ${d.approval?'checked':''}>사용 전 담당자의 승인이 필요합니다.</label><small>목록을 볼 수 있는 사람과 실제 사용할 수 있는 사람을 따로 정합니다.</small></div></div><div class="sq-callout">Skill에는 지침 문서뿐 아니라 Python 코드와 참고 자료도 포함할 수 있습니다. 함께 쓰는 파일은 ZIP으로 묶어주세요.</div>`;
  if(step===2)content=`<div class="sq-choice-row"><label><input type="radio" name="mode" value="file" ${d.mode==='file'?'checked':''}>파일 등록</label><label><input type="radio" name="mode" value="url" ${d.mode==='url'?'checked':''}>URL 연결</label><label><input type="radio" name="mode" value="command" ${d.mode==='command'?'checked':''}>명령어 안내</label></div>${d.mode==='file'?`<div class="sq-upload">${icon('upload-cloud')}<h3>${d.file?esc(d.file.name):'공유할 파일을 선택하세요.'}</h3><p>ZIP · AX 확장 · EXE · MSI · PS1 · MD / 게시할 때 서버로 전송합니다.</p><input type="file" name="artifact" accept=".zip,.axextension,.exe,.msi,.ps1,.md" aria-label="공유 파일 선택"></div>`:d.mode==='command'?commandFields(d):`<label class="sq-field" style="margin-top:20px"><span>연결 주소 *</span><input name="url" type="url" value="${esc(d.url)}" placeholder="http://mcp.example.internal:8080/mcp"></label><div class="sq-callout">MCP 서버나 API의 HTTP·HTTPS 주소를 등록합니다. 포트와 경로도 입력할 수 있습니다. 연결 방법을 아래에 적어 주세요. HTTP 연결은 암호화되지 않으므로 주소에 KEY나 비밀번호를 넣지 마세요.</div>`}<div class="sq-form-grid"><label class="sq-field"><span>사용 환경</span><input name="environment" value="${esc(d.environment)}" placeholder="예: Windows · Claude Code"></label><label class="sq-field"><span>자동 배포 번호</span><input value="v${nextVersion} · 게시할 때 자동 생성" readonly></label><label class="sq-field wide"><span>설치·연결 방법 *</span><small>받은 파일이나 URL로 실제 사용을 시작하는 순서입니다. EXE도 실행할 파일과 설치 후 확인 방법을 적어주세요.</small><textarea name="guide" required placeholder="예: EXE 실행 후 Claude를 다시 시작하세요. / ZIP을 풀어 Skills 폴더에 넣으세요. / MCP URL을 연결 설정에 추가하세요.">${esc(d.guide)}</textarea></label><label class="sq-field wide"><span>이번에 바뀐 내용</span><textarea name="changes" placeholder="예: 보고서 양식 선택 기능을 추가했습니다.">${esc(d.changes)}</textarea></label></div>${d.platform==='ChatGPT'?'<div class="sq-callout">ChatGPT 항목은 파일 활용인지 원격 연결인지 구분합니다. 사내 계정에서 확인되지 않은 연결은 ‘조건 확인 필요’로 표시합니다.</div>':''}`;
- if(step===3)content=`<div class="sq-detail-hero"><span class="sq-badge blue">배포 미리보기 · v${nextVersion}</span><h3 style="margin-top:12px">${esc(d.name)}</h3><p>${esc(d.desc)}</p></div><dl class="sq-meta"><dt>프로그램 / 유형</dt><dd>${esc(d.platform)} / ${esc(d.type)}</dd><dt>조직 / 담당자</dt><dd>${esc(d.org)} / ${esc(d.owner)}</dd><dt>공개 / 사용</dt><dd>${esc(d.visibility)}${d.visibility==='선택 조직'?' · '+esc(d.audience.join(', ')):''} / ${d.approval?'승인 후 사용':'바로 안내'}</dd><dt>관련 업무</dt><dd>${tagChips(Core.normalizeTags(d.workTags))||'미입력'}</dd><dt>등록 대상</dt><dd>${esc(d.mode==='command'?'설치 범위 선택 후 명령어 복사':d.mode==='url'?d.url:d.file?.name)}</dd><dt>지원 수준</dt><dd>${d.platform==='ChatGPT'?(d.mode==='url'?'연결 조건 확인 필요':'파일 활용 안내'):d.mode==='url'?'서버 연결 안내':/\.(exe|msi|ps1)$/i.test(d.file?.name||'')?'수동 설치 · 자동 업데이트 미검증':'패키지 설치 안내'}</dd></dl><div class="sq-callout"><strong>${d.mode==='file'?'게시하면 서버에서 기본 파일 검사를 진행합니다.':'게시하면 입력한 연결·설치 정보를 버전별로 저장합니다.'}</strong><br>${d.mode==='command'?'명령어는 서버에서 실행하지 않으며, 사용자가 설치 범위를 선택해 복사합니다.':d.mode==='url'?'입력한 HTTP·HTTPS 주소와 연결 안내를 저장합니다. 주소만으로 원격 MCP를 자동 설정하거나 API를 실행하지 않습니다.':'올린 파일 형식 그대로 저장하고 v1, v2처럼 배포 번호를 발급합니다. EXE 설치 파일을 배포하려면 완성된 EXE를 선택하세요. ZIP은 ZIP으로 배포됩니다. 기본 파일 검사에는 악성코드 검사와 실행 검증이 포함되지 않습니다.'}</div>`;
+ if(step===3)content=`<div class="sq-detail-hero"><span class="sq-badge blue">배포 미리보기 · v${nextVersion}</span><h3 style="margin-top:12px">${esc(d.name)}</h3><p>${esc(d.desc)}</p>${usageExampleHTML(d.usageExample,true)}</div><dl class="sq-meta"><dt>프로그램 / 유형</dt><dd>${esc(d.platform)} / ${esc(d.type)}</dd><dt>조직 / 담당자</dt><dd>${esc(d.org)} / ${esc(d.owner)}</dd><dt>공개 / 사용</dt><dd>${esc(d.visibility)}${d.visibility==='선택 조직'?' · '+esc(d.audience.join(', ')):''} / ${d.approval?'승인 후 사용':'바로 안내'}</dd><dt>관련 업무</dt><dd>${tagChips(Core.normalizeTags(d.workTags))||'미입력'}</dd><dt>등록 대상</dt><dd>${esc(d.mode==='command'?'설치 범위 선택 후 명령어 복사':d.mode==='url'?d.url:d.file?.name)}</dd><dt>지원 수준</dt><dd>${d.platform==='ChatGPT'?(d.mode==='url'?'연결 조건 확인 필요':'파일 활용 안내'):d.mode==='url'?'서버 연결 안내':/\.(exe|msi|ps1)$/i.test(d.file?.name||'')?'수동 설치 · 자동 업데이트 미검증':'패키지 설치 안내'}</dd></dl><div class="sq-callout"><strong>${d.mode==='file'?'게시하면 서버에서 기본 파일 검사를 진행합니다.':'게시하면 입력한 연결·설치 정보를 버전별로 저장합니다.'}</strong><br>${d.mode==='command'?'명령어는 서버에서 실행하지 않으며, 사용자가 설치 범위를 선택해 복사합니다.':d.mode==='url'?'입력한 HTTP·HTTPS 주소와 연결 안내를 저장합니다. 주소만으로 원격 MCP를 자동 설정하거나 API를 실행하지 않습니다.':'올린 파일 형식 그대로 저장하고 v1, v2처럼 배포 번호를 발급합니다. EXE 설치 파일을 배포하려면 완성된 EXE를 선택하세요. ZIP은 ZIP으로 배포됩니다. 기본 파일 검사에는 악성코드 검사와 실행 검증이 포함되지 않습니다.'}</div>`;
  openModal(x?'새 버전 등록':'도구 등록',x?`${x.name} · 버전은 자동으로 관리합니다.`:'잘 만든 도구를 동료들과 나눠보세요.',`${steps}<form id="sq-register-form" novalidate>${content}<p id="sq-register-error" class="sq-error" role="alert"></p><div class="sq-actions">${step>1?button('wizard-back','이전'):button('creator-guide','작성 가이드','sq-link')}${step<3?'<button class="sq-primary cursor-interaction">다음</button>':button('publish','게시','sq-primary')}</div></form>`);
 }
 async function publish(){
@@ -203,6 +221,8 @@ async function publish(){
  const metadata=JSON.stringify({...d,file:undefined,sample:undefined,packageInspection:undefined}),target=runtime.releaseId||null,file=d.mode==='file'?d.file:null;
  // Match the API's publish identity fields; preview state and revision checks are not content.
  const identity=Object.fromEntries(['name','desc','owner','platform','type','guide','environment','changes','org','orgId','category','categoryId'].map(key=>[key,String(d[key]??'').trim()]));
+ // Keep prior pending receipts valid for drafts with no example.
+ if(d.usageExample?.trim())identity.usageExample=d.usageExample.trim();
  identity.approval=!!d.approval;identity.workflow=d.workflow||null;identity.installProfile=d.installProfile||null;
  identity.workTags=[...new Set((Array.isArray(d.workTags)?d.workTags:String(d.workTags||'').split(/[,，\n]/)).map(tag=>tag.trim().replace(/\s+/g,' ')).filter(Boolean))];
  identity.mode=d.mode;identity.url=d.mode==='url'?String(d.url||'').trim():'';
@@ -290,7 +310,7 @@ function manage(tab='tools'){
  if(tab==='activity')content=activityPanel();
  openModal('운영 관리','관리자·등록자 화면',`<div class="sq-tabs" aria-label="관리 메뉴">${tabs}</div>${content}`);
 }
-function editTool(id){const x=getItem(id);runtime.detailId=x.id;openModal('등록 정보 수정',x.name,`<form id="sq-edit-tool-form"><div class="sq-form-grid"><label class="sq-field wide"><span>도구 이름</span><input name="name" value="${esc(x.name)}" required maxlength="50"></label><label class="sq-field wide"><span>설명</span><textarea name="desc" required>${esc(x.desc)}</textarea></label>${workTagField((x.workTags||[]).join(', '))}<label class="sq-field"><span>등록 조직</span><select name="org">${options(organizations.filter(o=>server.user.role==='admin'||o.name==='공통'||o.name===server.user.org).map(o=>o.name),x.org)}</select></label><label class="sq-field"><span>담당자</span><input name="owner" value="${esc(x.owner)}" required></label><label class="sq-field"><span>공개 범위</span><select name="visibility">${options(['전체 공개','선택 조직'],x.visibility)}</select></label><label class="sq-field"><span>사용 승인</span><select name="approval"><option value="false" ${!x.approval?'selected':''}>승인 없이 사용 안내</option><option value="true" ${x.approval?'selected':''}>담당자 승인 필요</option></select></label><div class="sq-field wide"><span>선택 조직 공개 대상</span><div class="sq-choice-row">${organizations.map(o=>`<label><input type="checkbox" name="audience" value="${esc(o.name)}" ${(x.audience||[x.org]).includes(o.name)?'checked':''}>${esc(o.name)}</label>`).join('')}</div><small>공개 범위가 ‘선택 조직’일 때 적용됩니다.</small></div></div><p class="sq-error" id="sq-edit-error" role="alert"></p><div class="sq-actions">${button('manage','취소')}<button class="sq-primary cursor-interaction">변경 저장</button></div></form>`);}
+function editTool(id){const x=getItem(id);runtime.detailId=x.id;openModal('등록 정보 수정',x.name,`<form id="sq-edit-tool-form"><div class="sq-form-grid"><label class="sq-field wide"><span>도구 이름</span><input name="name" value="${esc(x.name)}" required maxlength="50"></label><label class="sq-field wide"><span>설명</span><textarea name="desc" required>${esc(x.desc)}</textarea></label>${usageExampleField(x.usageExample)}${workTagField((x.workTags||[]).join(', '))}<label class="sq-field"><span>등록 조직</span><select name="org">${options(organizations.filter(o=>server.user.role==='admin'||o.name==='공통'||o.name===server.user.org).map(o=>o.name),x.org)}</select></label><label class="sq-field"><span>담당자</span><input name="owner" value="${esc(x.owner)}" required></label><label class="sq-field"><span>공개 범위</span><select name="visibility">${options(['전체 공개','선택 조직'],x.visibility)}</select></label><label class="sq-field"><span>사용 승인</span><select name="approval"><option value="false" ${!x.approval?'selected':''}>승인 없이 사용 안내</option><option value="true" ${x.approval?'selected':''}>담당자 승인 필요</option></select></label><div class="sq-field wide"><span>선택 조직 공개 대상</span><div class="sq-choice-row">${organizations.map(o=>`<label><input type="checkbox" name="audience" value="${esc(o.name)}" ${(x.audience||[x.org]).includes(o.name)?'checked':''}>${esc(o.name)}</label>`).join('')}</div><small>공개 범위가 ‘선택 조직’일 때 적용됩니다.</small></div></div><p class="sq-error" id="sq-edit-error" role="alert"></p><div class="sq-actions">${button('manage','취소')}<button class="sq-primary cursor-interaction">변경 저장</button></div></form>`);}
 function editOrg(index){runtime.orgIndex=index;const o=organizations[index];openModal(o?'조직 설정 수정':'조직 추가','조직 이름과 승인 담당자',`<form id="sq-org-form"><div class="sq-form-grid"><label class="sq-field"><span>조직 이름</span><input name="name" value="${esc(o?.name||'')}" required maxlength="30" ${o?.name==='공통'?'readonly':''}></label><label class="sq-field"><span>승인 담당자</span><input name="owner" value="${esc(o?.owner||'')}" required></label></div><p class="sq-error" id="sq-org-error" role="alert"></p><div class="sq-actions">${button('admin-tab','취소','sq-secondary','data-tab="orgs"')}<button class="sq-primary cursor-interaction">저장</button></div></form>`);}
 function cleanupPreview(){const candidates=items.flatMap(x=>Core.retention(x,policy.keep,policy.days).map(v=>({item:x,v})));runtime.cleanup=candidates;openModal('이전 버전 정리','삭제하기 전 대상 확인',`<div class="sq-callout"><strong>${candidates.length}개 파일 · ${candidates.reduce((n,c)=>n+c.v.size,0)} MB</strong><br>현재 배포·복구용 파일을 제외한 목록입니다. 삭제 후에는 해당 파일을 내려받거나 복구할 수 없습니다.</div><div class="sq-version-list">${candidates.map(c=>`<div class="sq-version"><div><strong>${esc(c.item.name)} · v${c.v.n}</strong><p>${c.v.age}일 전 · ${c.v.size} MB</p></div><span class="sq-badge">정리 가능</span></div>`).join('')}</div><div class="sq-actions">${button('admin-tab','돌아가기','sq-secondary','data-tab="storage"')}${button('cleanup-confirm','이 파일들 삭제','sq-primary',candidates.length?'':'disabled')}</div>`);}
 function creatorGuide(){openModal('공유를 준비하는 가장 쉬운 방법','등록 가이드',`<ol class="sq-steps-list"><li><strong>누가, 어떤 프로그램에서 쓸지 정하세요.</strong><p>Claude · ChatGPT · 기타 중 하나를 선택하고 사용 환경을 적습니다. 관련 업무에는 ‘불량 분석, 수율 검토’처럼 동료가 검색할 말을 쉼표로 구분해 입력하세요.</p></li><li><strong>지침과 코드를 한 묶음으로 준비하세요.</strong><p>단일 Skill은 MD 그대로, 보조 코드가 있으면 ZIP으로 준비하세요. MCP는 URL이나 터미널 명령어로도 등록할 수 있습니다.</p></li><li><strong>파일에 맞는 배포 방식을 선택하세요.</strong><p>ZIP은 패키지, EXE·MSI는 기존 설치 프로그램, PS1은 설치 스크립트로 받습니다. 자동 설치를 지원하려면 실행·버전 확인·제거 규칙을 추가로 검증합니다.</p></li><li><strong>동료가 따라 할 설치 방법을 적으세요.</strong><p>필요한 계정, 실행할 파일, 설치 위치와 간단한 확인 예시를 적습니다. 버전 번호는 웹에서 발급합니다.</p></li></ol><div class="sq-callout"><strong>제작 도우미에 줄 요청 예시</strong><br>“이 도구를 사내 공유용으로 정리해줘. 지침, 실행 코드, 필요한 라이브러리, 설치·제거 방법, 사용 예시를 포함하고 내 개인 경로나 비밀키는 제외해줘.”</div><div class="sq-actions">${runtime.draft?button('resume-draft','작성 중인 등록으로 돌아가기','sq-primary'):button('register','도구 등록 시작','sq-primary')}</div>`);}
@@ -660,7 +680,7 @@ render=function(){
  $('#ws-admin-nav').hidden=server.user.role!=='admin';
  renderUnreadCount();
  if(special){
-  const labels={manage:['내가 나눈 노하우.','동료의 피드백으로 더 나은 도구로.'],admin:['관리자',''],ideas:['작은 불편함도 좋은 시작.','함께 만들고 싶은 도구를 이야기하세요.'],ax:['AX Workspace.','업무를 연결하는 시작.'],'immersion-room':['AI 몰입룸.','함께 배우고, 깊이 몰입하는 시간.']};
+  const labels={manage:['내가 나눈 노하우.','동료의 피드백으로 더 나은 도구로.'],admin:['함께 쓰는 공간을 가꾸세요.','좋은 공유가 이어질 수 있도록.'],ideas:['작은 불편함도 좋은 시작.','함께 만들고 싶은 도구를 이야기하세요.'],ax:['AX Workspace.','업무를 연결하는 시작.'],'immersion-room':['AI 몰입룸.','함께 배우고, 깊이 몰입하는 시간.']};
   setPageHeading(...labels[state.route],true);renderWorkspace();
  }
  enhanceSelects();
@@ -695,7 +715,7 @@ function decorateForms(){
   field.className='sq-field wide';
   field.innerHTML='<span>설치 및 연결 방법</span><textarea name="guide" rows="5" maxlength="10000" required></textarea>';
   field.querySelector('textarea').value=editing.guide||'';
-  form.elements.desc.closest('label').after(field);
+  (form.elements.usageExample||form.elements.desc).closest('label').after(field);
   const cancel=form.querySelector('[data-action="manage"]');
   cancel.type='button';cancel.dataset.action='close-dialog';
  }
@@ -748,23 +768,34 @@ $('#sq-dialog').addEventListener('close',()=>closePicker());
 
 manage=function(tab='tools'){work.tab=tab;const adminTab=['storage','activity','taxonomy','orgs','admins'].includes(tab);work.scope=adminTab?'all':'mine';if($('#sq-dialog').open)closeModal();navigate(adminTab?'admin':'manage');};
 function managementItems(){return items.filter(x=>work.scope==='all'||x.ownerId===server.user.id);}
-function managementDeleteAction(x,isAdmin){
- const label=esc(x.name);
- if(!isAdmin)return button('delete-tool',icon('trash-2'),'sq-icon ws-danger',`data-id="${x.id}" aria-label="${label} 삭제"`);
- return `<details class="ws-row-more" name="ws-admin-more"><summary aria-label="${label} 추가 작업" title="추가 작업"><span aria-hidden="true">•••</span></summary>${button('delete-tool',icon('trash-2')+'휴지통으로 이동','sq-secondary ws-danger',`type="button" data-id="${x.id}" aria-label="${label} 휴지통으로 이동"`)}</details>`;
-}
 function adminToolsFilters(){return work.toolsFilters||(work.toolsFilters={query:'',org:'',type:'',visibility:''});}
 function adminToolsDraft(){return work.toolsFilterDraft||(work.toolsFilterDraft={...adminToolsFilters()});}
 function adminToolsFiltersActive(){return Object.values(adminToolsFilters()).some(value=>String(value||'').trim());}
 function adminToolsSearchText(value){return String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');}
+function localSearchTerm(term){
+ // NFKC folds both keyboard consonants and Hangul initial jamo to U+1100…U+1112.
+ if(!/[\u1100-\u1112]/u.test(term))return text=>text.includes(term);
+ const pattern=Array.from(term,char=>{
+  const index=char.charCodeAt(0)-0x1100;
+  if(index<0||index>18)return char.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const start=0xAC00+index*588;
+  return `[${char}${String.fromCharCode(start)}-${String.fromCharCode(start+587)}]`;
+ }).join('');
+ const regex=new RegExp(pattern,'u');return text=>regex.test(text);
+}
 function adminToolMatches(rows){
- const f=adminToolsFilters(),terms=String(f.query||'').normalize('NFKC').trim().split(/\s+/).filter(Boolean).map(adminToolsSearchText);
+ const f=adminToolsFilters(),query=String(f.query||'').normalize('NFKC').trim();
+ const skill=query.startsWith('/')?adminToolsSearchText(query.slice(1)):null;
+ const compact=adminToolsSearchText(query);
+ const terms=(/^[\u1100-\u1112]+$/u.test(compact)?[compact]:query.split(/\s+/).filter(Boolean).map(adminToolsSearchText)).map(localSearchTerm);
  return rows.filter(x=>{
   if(f.org&&x.org!==f.org||f.type&&x.type!==f.type)return false;
   if(f.visibility==='public'&&x.approval||f.visibility==='approval'&&!x.approval)return false;
   if(!terms.length)return true;
-  const text=[x.name,x.desc,x.registrantName,x.owner,x.ownerId,x.org,x.type,x.category,x.packageId,toolInstallationIdentity(x)?.name,...(x.workTags||[])].map(adminToolsSearchText).join('\n');
-  return terms.every(term=>text.includes(term));
+  const identity=toolInstallationIdentity(x);
+  if(skill!==null)return !!skill&&identity?.kind==='skill'&&adminToolsSearchText(identity.name).includes(skill);
+  const text=[x.name,x.desc,x.registrantName,x.owner,x.ownerId,x.org,x.type,x.category,x.packageId,identity?.name,...(x.workTags||[])].map(adminToolsSearchText).join('\n');
+  return terms.every(matches=>matches(text));
  });
 }
 function adminToolsFilterForm(rows,filteredCount){
@@ -856,7 +887,7 @@ function renderWorkspace(){
   const trash=work.tab==='trash',rows=list.filter(x=>!!x.deleted===trash);
   const filteredRows=isAdmin&&!trash?adminToolMatches(rows):rows;
   const page=isAdmin&&!trash?adminToolsPage(filteredRows):null,visibleRows=page?page.rows:rows;
-  html+=`<div class="ws-panel-head"><div><h2 ${page?'id="ws-admin-tools-heading" tabindex="-1"':''}>${trash?'휴지통':isAdmin?'전체 등록 기능':'내가 공유한 기능'}</h2><p>${trash?'복원하면 다시 사용할 수 있습니다. 영구 삭제하면 파일과 관련 기록은 제거되지만, 그동안의 기여도는 유지됩니다.':'등록 정보와 배포 버전, 조회 권한을 관리하세요.'}</p></div>${page?adminToolsPageSize():trash?badge(rows.length+'개'):''}</div>${page?adminToolsFilterForm(rows,filteredRows.length):''}<div class="ws-list" ${page?'id="ws-admin-tool-list"':''}>${visibleRows.map(x=>`<article class="ws-row"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(trash?'trash-2':x.icon)}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${esc(x.org)} · ${esc(x.type)} · v${x.active}${isAdmin?' · '+esc(x.owner):''}</p>${x.purgePending?'<p class="ws-message">영구 삭제 처리 중입니다. 완료되지 않았다면 다시 시도해 주세요.</p>':''}</div>${badge(x.purgePending?'삭제 처리 중':trash?'휴지통':x.approval?'승인 후 조회':'전체 공개')}<div class="sq-row-actions">${trash?`${x.purgePending?'':button('restore-tool','복원','sq-link',`data-id="${x.id}"`)}${isAdmin?button('purge-tool',x.purgePending?'삭제 다시 시도':'영구 삭제','sq-secondary ws-danger',`data-id="${x.id}"`):''}`:`${button('edit-tool','수정','sq-link',`data-id="${x.id}"`)}${button('manage-versions','버전','sq-link',`data-id="${x.id}"`)}${button('grant-users','권한','sq-link',`data-id="${x.id}"`)}${isAdmin?recommendationAdminControl(x):''}${managementDeleteAction(x,isAdmin)}`}</div></article>`).join('')||blank(trash?'trash-2':page&&adminToolsFiltersActive()?'search':'package-open',trash?'휴지통이 비어 있습니다.':page&&adminToolsFiltersActive()?'조건에 맞는 기능이 없습니다.':'아직 등록한 기능이 없습니다.',trash?'휴지통으로 이동한 기능을 여기서 복원하거나 정리할 수 있습니다.':page&&adminToolsFiltersActive()?'검색어를 줄이거나 필터를 바꿔보세요. 초기화를 누르면 전체 목록으로 돌아갑니다.':'잘 만든 도구를 동료들과 공유해 보세요.')}</div>`;
+  html+=`<div class="ws-panel-head"><div><h2 ${page?'id="ws-admin-tools-heading" tabindex="-1"':''}>${trash?'휴지통':isAdmin?'전체 등록 기능':'내가 공유한 기능'}</h2><p>${trash?'복원하면 다시 사용할 수 있습니다. 영구 삭제하면 파일과 관련 기록은 제거되지만, 그동안의 기여도는 유지됩니다.':'등록 정보와 배포 버전, 조회 권한을 관리하세요.'}</p></div>${page?adminToolsPageSize():trash?badge(rows.length+'개'):''}</div>${page?adminToolsFilterForm(rows,filteredRows.length):''}<div class="ws-list" ${page?'id="ws-admin-tool-list"':''}>${visibleRows.map(x=>`<article class="ws-row"><span class="sq-tool-icon" data-type="${esc(x.type)}">${icon(trash?'trash-2':x.icon)}</span><div class="ws-row-main"><strong>${esc(x.name)}</strong><p>${esc(x.org)} · ${esc(x.type)} · v${x.active}${isAdmin?' · '+esc(x.owner):''}</p>${x.purgePending?'<p class="ws-message">영구 삭제 처리 중입니다. 완료되지 않았다면 다시 시도해 주세요.</p>':''}</div>${badge(x.purgePending?'삭제 처리 중':trash?'휴지통':x.approval?'승인 후 조회':'전체 공개')}<div class="sq-row-actions">${trash?`${x.purgePending?'':button('restore-tool','복원','sq-link',`data-id="${x.id}"`)}${isAdmin?button('purge-tool',x.purgePending?'삭제 다시 시도':'영구 삭제','sq-secondary ws-danger',`data-id="${x.id}"`):''}`:`${button('edit-tool','수정','sq-link',`data-id="${x.id}"`)}${button('manage-versions','버전','sq-link',`data-id="${x.id}"`)}${button('grant-users','권한','sq-link',`data-id="${x.id}"`)}${isAdmin?recommendationAdminControl(x):''}${button('delete-tool',icon('trash-2'),'sq-icon ws-danger',`data-id="${x.id}" aria-label="${esc(x.name)} 삭제"`)}`}</div></article>`).join('')||blank(trash?'trash-2':page&&adminToolsFiltersActive()?'search':'package-open',trash?'휴지통이 비어 있습니다.':page&&adminToolsFiltersActive()?'조건에 맞는 기능이 없습니다.':'아직 등록한 기능이 없습니다.',trash?'휴지통으로 이동한 기능을 여기서 복원하거나 정리할 수 있습니다.':page&&adminToolsFiltersActive()?'검색어를 줄이거나 필터를 바꿔보세요. 초기화를 누르면 전체 목록으로 돌아갑니다.':'잘 만든 도구를 동료들과 공유해 보세요.')}</div>`;
   if(page)html+=adminToolsPagination(page);
  }
 
@@ -956,7 +987,7 @@ detail=async function(id,tab='intro'){
  if(x!==requested&&x.approval&&x.access!=='approved'){lockedDetail(x);return false;}
  if(x.revision>fresh.revision)throw Error('도구 정보가 변경되었습니다. 상세를 다시 열어 주세요.');
  if(subscriptionRevision!==runtime.subscriptionRevision)fresh.subscribed=x.subscribed;
- Object.assign(x,fresh,{likes:fresh.likes-(fresh.liked?1:0)});
+ Object.assign(x,fresh,{usageExample:fresh.usageExample||'',likes:fresh.likes-(fresh.liked?1:0)});
  originalDetail(id,tab);
  activeDetailView=x.id;renderDetailViews(x);
  if(openingView&&server.dataMode!=='dummy')recordDetailView(x);
@@ -1667,6 +1698,10 @@ for(const type of ['dragenter','dragover','dragleave','drop'])root.addEventListe
 // Keep import history outside submitted metadata. Removing a file does not make
 // previously imported fields an empty first import again.
 const packageMetadataDrafts=new WeakSet();
+function packageUsageExample(result){
+ const text=result.metadata?.usageExample??result.package?.usageExample;
+ return typeof text==='string'?text.trim():'';
+}
 function hasImportedPackageMetadata(d){return !!d&&packageMetadataDrafts.has(d);}
 function updatePackageIdentity(){
  const item=runtime.releaseId?getItem(runtime.releaseId):null;if(!item)return null;
@@ -1705,13 +1740,13 @@ function packagePanel(d){
  const info=p.result.package;
  const difference=packageIdentityDifference(d);
  const identityNotice=difference?`<div class="ws-package-facts" role="status"><strong>기존 도구의 새 버전으로 연결됩니다.</strong><span>유지할 플랫폼 packageId <b>${esc(difference.packageId)}</b></span><span>새 파일의 원본 packageId <b>${esc(difference.received)}</b></span><small>파일의 식별자가 달라도 게시할 수 있습니다. 원본 ZIP은 그대로 보관합니다.</small></div>`:'';
- return `<div class="ws-package"><div class="ws-package-heading">${icon('file-check-2')}<strong>배포 정보 확인 완료</strong><span class="ws-badge">${esc(info.type)}</span></div><p>${esc(info.name)} · ${esc(info.platform)}</p><small>필수 파일 확인 · 원본 그대로 배포 · 실행 검증 제외</small>${skillHint}${identityNotice}${info.workflow?.steps?.length?`<p>동작 흐름 ${info.workflow.steps.length}단계가 상세 화면에 함께 표시됩니다.</p>`:''}<div class="ws-package-facts"><span>파일의 원본 packageId <b>${esc(info.packageId||'')}</b></span><span>시작 파일 <b>${esc(info.entryPoint)}</b></span><span>필요 환경 <b>${esc(info.requirements.join(' · ')||'별도 기재 없음')}</b></span></div><button type="button" class="sq-link" data-package-apply>${p.applied?'배포 정보 다시 적용':'배포 정보를 입력란에 적용'}</button><small>이름·소개·유형·설치 안내 등이 바뀝니다. 조직·업무 분야·담당자·조회 권한은 유지됩니다.</small></div>`;
+ return `<div class="ws-package"><div class="ws-package-heading">${icon('file-check-2')}<strong>배포 정보 확인 완료</strong><span class="ws-badge">${esc(info.type)}</span></div><p>${esc(info.name)} · ${esc(info.platform)}</p><small>필수 파일 확인 · 원본 그대로 배포 · 실행 검증 제외</small>${skillHint}${identityNotice}${info.workflow?.steps?.length?`<p>동작 흐름 ${info.workflow.steps.length}단계가 상세 화면에 함께 표시됩니다.</p>`:''}<div class="ws-package-facts"><span>파일의 원본 packageId <b>${esc(info.packageId||'')}</b></span><span>시작 파일 <b>${esc(info.entryPoint)}</b></span><span>필요 환경 <b>${esc(info.requirements.join(' · ')||'별도 기재 없음')}</b></span></div><button type="button" class="sq-link" data-package-apply>${p.applied?'배포 정보 다시 적용':'배포 정보를 입력란에 적용'}</button><small>이름, 소개, 유형과 설치 안내가 바뀝니다. ${packageUsageExample(p.result)?'AI 사용 예시도 파일의 내용으로 바뀝니다. ':''}조직, 업무 분야, 담당자와 조회 권한은 유지됩니다.</small></div>`;
 }
 function decoratePackageForm(form){
  if(form.id!=='sq-register-form')return;
  const d=runtime.draft;
  if(runtime.step===1){
-  form.insertAdjacentHTML('afterbegin',`<section class="ws-package-import" data-upload="artifact" aria-label="배포 파일 첨부"><div class="ws-package-import-main"><span class="ws-package-import-icon">${icon('cloud-upload')}</span><div><strong>배포 파일을 여기에 놓으세요</strong><p>배포 Skill로 만든 파일은 이름과 설명을 불러옵니다. 일반 파일도 첨부할 수 있어요.</p><small>ZIP, AX 확장, EXE, MSI, PS1, MD / 최대 128MB</small></div><button type="button" class="sq-secondary" data-file-pick="artifact">${icon('plus')} 배포 파일에서 불러오기</button><input type="file" name="artifact" accept=".zip,.axextension,.exe,.msi,.ps1,.md" class="sq-sr" aria-label="배포 파일 선택"></div>${d.file?`<div class="ws-selected-file" aria-live="polite">${icon('file')}<span><strong>${esc(d.file.name)}</strong><small>${fileSize(d.file.size)} / 게시할 때 업로드</small></span><button type="button" class="sq-icon" data-file-remove="artifact" aria-label="선택한 배포 파일 취소">${icon('x')}</button></div>`:''}</section>`);
+  form.insertAdjacentHTML('afterbegin',`<section class="ws-package-import" data-upload="artifact" aria-label="배포 파일 첨부"><div class="ws-package-import-main"><span class="ws-package-import-icon">${icon('cloud-upload')}</span><div><strong>배포 파일을 여기에 놓으세요</strong><p>배포 Skill로 만든 파일에서 이름, 설명, AI 사용 예시를 불러옵니다. 일반 파일도 첨부할 수 있어요.</p><small>ZIP, AX 확장, EXE, MSI, PS1, MD / 최대 128MB</small></div><button type="button" class="sq-secondary" data-file-pick="artifact">${icon('plus')} 배포 파일에서 불러오기</button><input type="file" name="artifact" accept=".zip,.axextension,.exe,.msi,.ps1,.md" class="sq-sr" aria-label="배포 파일 선택"></div>${d.file?`<div class="ws-selected-file" aria-live="polite">${icon('file')}<span><strong>${esc(d.file.name)}</strong><small>${fileSize(d.file.size)} / 게시할 때 업로드</small></span><button type="button" class="sq-icon" data-file-remove="artifact" aria-label="선택한 배포 파일 취소">${icon('x')}</button></div>`:''}</section>`);
  }
  if(d.mode==='file'&&d.file){
   const anchor=form.querySelector('[data-upload="artifact"]')||form.querySelector('.ws-package-import');
@@ -1720,9 +1755,12 @@ function decoratePackageForm(form){
  }
  if(runtime.releaseId)form.insertAdjacentHTML('afterbegin',updatePackagePanel());
 }
-function applyPackageFields(d,result){
+function applyPackageFields(d,result,applyExample=true){
  if(runtime.publishBusy)return;
  for(const key of ['name','desc','platform','type','environment','changes','guide'])d[key]=result.metadata[key];
+ const example=packageUsageExample(result);
+ // Older packages do not carry an example. Never erase the author's text.
+ if(applyExample&&example)d.usageExample=example;
  d.workflow=result.metadata.workflow||null;
  d.workTags=result.metadata.workTags.join(', ');
  d.mode='file';d.packageInspection.applied=true;d.packageInspection.awaitingConfirmation=false;packageMetadataDrafts.add(d);
@@ -1744,9 +1782,10 @@ function confirmPackageReplacement(d,file,check){
   captureDraft();applyPackageFields(d,check.result);wizard();
  };
  apply.packageInspection=check;check.awaitingConfirmation=true;runtime.packageApplyConfirmation=apply;
+ const example=packageUsageExample(check.result);
  ask('신규 파일 내용을 적용하시겠습니까?',
-  '이름, 소개, 유형, 설치 안내와 동작 흐름을 새 파일의 내용으로 바꿉니다. 조직, 업무 분야, 담당자와 조회 권한은 유지합니다. 취소하면 선택한 파일은 유지하고 입력한 내용은 바꾸지 않습니다.',
-  apply,'새 파일 내용 적용',`<div class="ws-package-replacement"><span>${icon('file-check-2')} ${esc(file.name)}</span><strong>${esc(check.result.metadata.name)}</strong><p>${esc(check.result.metadata.desc)}</p></div>`);
+  `이름, 소개, 유형, 설치 안내와 동작 흐름을 새 파일의 내용으로 바꿉니다. ${example?'AI 사용 예시도 아래 내용으로 바꿉니다. ':''}조직, 업무 분야, 담당자와 조회 권한은 유지합니다. 취소하면 선택한 파일은 유지하고 입력한 내용은 바꾸지 않습니다.`,
+  apply,'새 파일 내용 적용',`<div class="ws-package-replacement"><span>${icon('file-check-2')} ${esc(file.name)}</span><strong>${esc(check.result.metadata.name)}</strong><p>${esc(check.result.metadata.desc)}</p>${example?`<p><b>AI 사용 예시</b><br>${esc(example)}</p>`:''}</div>`);
 }
 async function inspectSelectedPackage(file,{replacement=runtime.draft?.packageInspection?.replacement||false}={}){
  const d=runtime.draft;
@@ -1762,7 +1801,14 @@ async function inspectSelectedPackage(file,{replacement=runtime.draft?.packageIn
   if(runtime.publishBusy){check.state='ready';check.result=result;return;}
   // Keep edits entered while the request was in flight.
   captureDraft();check.state='ready';check.result=result;
-  if(result.recognized&&d.mode==='file'&&!replacement&&!runtime.releaseId&&!d.name.trim()&&!d.desc.trim())applyPackageFields(d,result);
+  if(result.recognized&&d.mode==='file'&&!replacement&&!runtime.publishAttempt){
+   const keepExample=d.usageExample?.trim()||(typeof registrationUsageExampleEdited==='function'&&registrationUsageExampleEdited());
+   if(!runtime.releaseId&&!d.name.trim()&&!d.desc.trim())applyPackageFields(d,result,!keepExample);
+   else if(!keepExample){
+    const example=packageUsageExample(result);
+    if(example)d.usageExample=example;
+   }
+  }
  }catch(error){
   if(runtime.draft!==d||d.file!==file||d.packageInspection!==check)return;
   check.state='error';check.error=error.message;
@@ -2542,7 +2588,7 @@ Object.assign(actions,{
 // File objects and inspection responses stay in memory; only allowlisted form data
 // goes to sessionStorage. Nothing is published by saving or restoring a draft.
 const registrationDrafts=new Map();
-const registrationFields=['name','desc','workTags','platform','type','org','orgId','category','categoryId','owner','visibility','audience','approval','mode','commandProject','commandUser','url','expectedRevision','guide','changes','environment','workflow','installProfile'];
+const registrationFields=['name','desc','usageExample','workTags','platform','type','org','orgId','category','categoryId','owner','visibility','audience','approval','mode','commandProject','commandUser','url','expectedRevision','guide','changes','environment','workflow','installProfile'];
 let registrationContext=null,registrationRendering=false;
 const registrationBase={register,captureDraft,wizard,openModal,closeModal,navigate};
 function registrationUser(){return String(server.user?.id||'');}
@@ -2553,6 +2599,7 @@ function removeLegacyRegistrationDraft(user,target){
  try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(!saved||typeof saved!=='object'||Array.isArray(saved))return;delete saved[String(target||'new')];if(Object.keys(saved).length)sessionStorage.setItem(key,JSON.stringify(saved));else sessionStorage.removeItem(key);}catch{}
 }
 function registrationDraftRevision(){return registrationContext?.revision??null;}
+function registrationUsageExampleEdited(){return registrationContext?.exampleEdited===true;}
 function clearRegistrationDraft(user=registrationUser(),target=runtime.releaseId,expectedRevision=undefined){
  const key=registrationKey(String(user),target||null),entry=registrationDrafts.get(key);
  let stored;try{stored=JSON.parse(sessionStorage.getItem(key)||'null');}catch{}
@@ -2599,6 +2646,8 @@ function saveRegistrationDraft(){
  if(identity!==c.savedIdentity||d.file!==c.savedFile){c.revision=Math.max(Date.now(),(c.revision||0)+1);c.savedIdentity=identity;c.savedFile=d.file;}
  const entry={draft:d,step:runtime.step,attempt:runtime.publishAttempt||null,context:c};registrationDrafts.set(c.key,entry);
  const stored={schema:1,user:c.user,target:c.target,savedAt:Date.now(),revision:c.revision,data,step:runtime.step,fileName:d.file?.name||c.fileName||'',pending:pending?{id:pending,signature:runtime.publishAttempt?.signature||c.signature,canCorrect:runtime.publishAttempt?.canCorrect===true}:null};
+ // A deliberate clear is different from an untouched blank when reattaching the ZIP.
+ if(c.exampleEdited)stored.exampleEdited=true;
  try{sessionStorage.setItem(c.key,JSON.stringify(stored));removeLegacyRegistrationDraft(c.user,c.target);c.storageFailed=false;}
  catch{c.storageFailed=true;}
  if(c.storageFailed)syncRegistrationDraftNotice();
@@ -2634,6 +2683,7 @@ function restoreRegistrationDraft(user,target){
  d.file=null;d.sample=false;d.packageInspection=null;
  const pending=stored.pending&&/^[a-f0-9-]{36}$/i.test(stored.pending.id||'')&&typeof stored.pending.signature==='string'?stored.pending:null;
  registrationContext={key,user,target,baseline:'',restored:true,revision:Number.isFinite(stored.revision)?stored.revision:stored.savedAt,fileName:String(stored.fileName||''),pending:pending?.id||null,signature:pending?.signature};
+ registrationContext.exampleEdited=stored.exampleEdited===true;
  runtime.draft=d;runtime.step=d.mode==='file'?Math.min(Number(stored.step)||1,2):Math.max(1,Math.min(Number(stored.step)||1,3));
  runtime.publishAttempt=pending?{id:pending.id,signature:pending.signature,target,file:null,uncertain:true,restored:true,canCorrect:pending.canCorrect===true}:null;
  return true;
@@ -2714,6 +2764,7 @@ actions['registration-check-result']=async()=>{
 for(const eventName of ['input','change'])root.addEventListener(eventName,event=>{
  const field=event.target;if(!field.closest?.('#sq-register-form')||!runtime.draft)return;
  runtime.draftChangeSequence=(runtime.draftChangeSequence||0)+1;
+ if(field.name==='usageExample'&&registrationContext)registrationContext.exampleEdited=true;
  if(field.name==='org'||field.name==='category'){
   const rows=field.name==='org'?organizations:server.categories;
   runtime.draft[field.name+'Id']=rows?.find(row=>row.name===field.value)?.id;
@@ -2977,9 +3028,7 @@ async function copyToolShareLink(trigger) {
  announce('선택한 주소를 Ctrl+C 또는 복사 메뉴로 복사하세요.');
 }
 
-actions['copy-installation-name']=async trigger=>{
- const code=trigger.closest('#sq-installed-skill-name,.sq-install-prompt')?.querySelector('code');
- const copied=trigger.closest('.sq-install-prompt')?'설치 요청을 복사했습니다.':'이름을 복사했습니다.';
+async function copyDetailText(code,copied){
  if(!code||!code.isConnected||!$('#sq-dialog')?.open)return;
  try{
   if(navigator.clipboard?.writeText){
@@ -2993,7 +3042,10 @@ actions['copy-installation-name']=async trigger=>{
  range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
  try{if(document.execCommand?.('copy')){selection.removeAllRanges();announce(copied);return;}}catch{}
  announce('선택한 내용을 Ctrl+C 또는 복사 메뉴로 복사하세요.');
-};
+}
+actions['copy-usage-example']=trigger=>copyDetailText(trigger.closest('.sq-usage-example')?.querySelector('code'),'AI 사용 예시를 복사했습니다.');
+actions['copy-installation-name']=trigger=>copyDetailText(trigger.closest('#sq-installed-skill-name,.sq-install-prompt')?.querySelector('code'),
+ trigger.closest('.sq-install-prompt')?'설치 요청을 복사했습니다.':'이름을 복사했습니다.');
 
 actions['copy-tool-link'] = copyToolShareLink;
 

@@ -95,6 +95,15 @@ SORT_ALIASES = {'recent': 'realtime', 'all': 'cumulative', 'total': 'cumulative'
 ALIASES = {word: group for group in SYNONYM_GROUPS for word in group}
 PHRASES = [(phrase.split(), group) for phrase, group in ALIASES.items() if ' ' in phrase]
 
+# NFKC maps compatibility initials (ㄱ) to leading jamo (ᄀ). Each modern
+# initial owns 21 vowels × 28 endings in the precomposed Hangul block.
+INITIAL_PATTERNS = {}
+for _index, _letter in enumerate('ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'):
+    _leading = chr(0x1100 + _index)
+    _start = 0xAC00 + _index * 588
+    INITIAL_PATTERNS[_leading] = f'[{_leading}{_letter}{chr(_start)}-{chr(_start + 587)}]'
+INITIAL = re.compile(r'[\u1100-\u1112]')
+
 
 def normalize(value):
     return unicodedata.normalize('NFKC', str(value or '')).casefold().strip()
@@ -106,9 +115,17 @@ def compact(value):
 
 def literal_pattern(values):
     # Preserve the browser's established spacing-insensitive names (김 하늘 /
-    # 김하늘) in the shared matcher, without interpreting regex metacharacters.
-    return '|'.join(r'\s*'.join(re.escape(char) for char in compact(value))
+    # 김하늘). Only fixed Korean initial ranges are patterns, never user regex.
+    return '|'.join(r'\s*'.join(INITIAL_PATTERNS.get(char, re.escape(char)) for char in compact(value))
                     for value in values)
+
+
+def _matches(text, variant):
+    """Keep Python scoring aligned with Mongo's initial-aware candidate set."""
+    word = compact(variant)
+    if INITIAL.search(word):
+        return bool(re.search(literal_pattern((word,)), text))
+    return word in text
 
 
 def _query_stem(term):
@@ -125,6 +142,9 @@ def _query_stem(term):
 
 
 def query_groups(query):
+    # Spacing in an initialism should not broaden it to independent OR terms.
+    if re.fullmatch(r'[\u1100-\u1112]+', compact(query)):
+        return [(normalize(query),)]
     terms = re.findall(r'[\w]+(?:-[\w]+)*', normalize(query), flags=re.UNICODE)
     groups, index = {}, 0
     stems = [_query_stem(word) for word in terms]
@@ -205,11 +225,13 @@ def relevance(row, query, groups, registrant_name=''):
               for key in QUERY_FIELDS}
     values['registrant'] = [compact(registrant_name)]
     exact = bool(query and (compact(data.get('name')) == compact(query)
-                           or str(row['_id']) == query.strip()))
+                           or str(row['_id']) == query.strip()
+                           or (INITIAL.search(compact(query)) and
+                               re.fullmatch(literal_pattern((query,)), compact(data.get('name'))))))
     matched, weight, fields = 0, 0, set()
     for variants in groups:
         hits = [key for key, texts in values.items()
-                if any(compact(variant) in text for variant in variants for text in texts)]
+                if any(_matches(text, variant) for variant in variants for text in texts)]
         if hits:
             matched += group_importance(variants)
             weight += max(FIELD_WEIGHTS[key] for key in hits)
@@ -331,7 +353,7 @@ def _department_signals(ids, now):
     return signals, meta
 
 
-def _candidates(query, projection, q, groups, registrant_matches, mode='recommended', declarations=()):
+def _candidates(query, projection, q, groups, registrant_matches, mode, declarations):
     if not q:
         if mode == 'recommended':
             return list(db().tools.aggregate([
@@ -356,17 +378,20 @@ def _candidates(query, projection, q, groups, registrant_matches, mode='recommen
         # Actual registering account names are resolved once, separate from the
         # editable contact label in data.owner. Only owner IDs enter the pipeline.
         matching_ids = [uid for uid, name in registrant_matches.items()
-                        if any(compact(variant) in compact(name) for variant in variants)]
+                        if any(_matches(compact(name), variant) for variant in variants)]
         hits['registrant'] = {'$in': ['$owner', {'$literal': matching_ids}]}
         group_hits.append({'$cond': [{'$or': list(hits.values())}, group_importance(variants), 0]})
         group_weights.append({'$max': [{'$cond': [hit, FIELD_WEIGHTS[key], 0]} for key, hit in hits.items()]})
-    # Only the exact authorized release may jump ahead of a partial text hit,
-    # including when the release changed between the lookup and aggregation.
-    declared_keys = [[r['_id'], r['active'], r['revision']] for r in declarations]
+    # Include the active release and revision so a concurrent version change
+    # cannot transfer an installation-name match to a different release.
+    release_key = ['$_id', '$active', '$revision']
+    exact_keys = [key for key, exact in declarations.items() if exact]
+    partial_keys = [key for key, exact in declarations.items() if not exact]
     return list(db().tools.aggregate([
         {'$match': query}, {'$project': projection},
         {'$set': {
-            '_searchDeclaration': {'$in': [['$_id', '$active', '$revision'], {'$literal': declared_keys}]},
+            '_searchDeclaration': {'$in': [release_key, {'$literal': exact_keys}]},
+            '_searchPartial': {'$in': [release_key, {'$literal': partial_keys}]},
             '_searchExact': {'$or': [
                 {'$regexMatch': {'input': {'$ifNull': ['$data.name', '']},
                                  'regex': '^' + literal_pattern([q]) + '$', 'options': 'i'}},
@@ -374,7 +399,7 @@ def _candidates(query, projection, q, groups, registrant_matches, mode='recommen
             '_searchMatches': {'$sum': group_hits}, '_searchWeight': {'$sum': group_weights},
             '_recommendationActive': recommendations.active_expression() if mode == 'recommended' else False,
         }},
-        {'$sort': {'_searchDeclaration': -1, '_searchExact': -1, '_searchMatches': -1,
+        {'$sort': {'_searchDeclaration': -1, '_searchExact': -1, '_searchPartial': -1, '_searchMatches': -1,
                    '_searchWeight': -1, '_recommendationActive': -1, '_id': 1}},
         {'$limit': CANDIDATE_LIMIT},
     ], maxTimeMS=5000))
@@ -387,7 +412,7 @@ def _installation_matches(name, *, skill_only, filters):
     # Do not load old archives for unrelated types/platforms or when only a
     # retired release lacks stored metadata. The normal path is DB-only.
     conditions = [filters, {'active': {'$exists': True}}, {
-        '$or': [{'versions.installationIdentity.name': {'$regex': '^' + re.escape(name) + '$', '$options': 'i'}},
+        '$or': [{'versions.installationIdentity.name': {'$regex': re.escape(name), '$options': 'i'}},
                 {'versions': {'$elemMatch': {'installationIdentitySchema': {'$ne': SCHEMA_VERSION},
                                              'name': {'$regex': r'\.(?:zip|md|axextension)$', '$options': 'i'},
                                              'path': {'$type': 'string'}}}}]}]
@@ -400,13 +425,14 @@ def _installation_matches(name, *, skill_only, filters):
         'versions.data.installProfile': 1, 'versions.installationIdentity': 1,
         'versions.installationIdentitySchema': 1}, max_time_ms=5000))
     if not rows:
-        return []
+        return {}
     uid = g.user['id']
     admin = uid in all_admin_ids()
     profile = db().users.find_one({'_id': uid}) if any(r.get('departmentGrants') for r in rows) else g.user
     grants = {r['tool'] for r in db().access.find(
         {'user': uid, 'tool': {'$in': [r['_id'] for r in rows]}, 'granted': True}, {'tool': 1})}
-    matches = []
+    matches = {}
+    term = name.casefold()
     for row in rows:
         if not can_read(row, uid, profile, administrator=admin, personal_grant=row['_id'] in grants):
             continue
@@ -415,9 +441,21 @@ def _installation_matches(name, *, skill_only, filters):
         if not row.get('active'):
             continue
         identity = active_identity(row, readable=True)
-        if identity and (not skill_only or identity['kind'] == 'skill') and identity['name'].casefold() == name.casefold():
-            matches.append({'_id': row['_id'], 'active': row['active'], 'revision': row.get('revision')})
+        if identity and (not skill_only or identity['kind'] == 'skill'):
+            installed = identity['name'].casefold()
+            if term in installed:
+                matches[row['_id'], row['active'], row.get('revision')] = installed == term
     return matches
+
+
+def _installation_filters(declarations):
+    # A fragment can span many tools. Group their IDs rather than emitting
+    # thousands of individual $or branches with identical release checks.
+    batches = {}
+    for tid, active, revision in declarations:
+        batches.setdefault((active, revision), []).append(tid)
+    return [{'_id': {'$in': ids}, 'active': active, 'revision': revision}
+            for (active, revision), ids in batches.items()]
 
 
 def _organization_filter(value):
@@ -472,15 +510,15 @@ def search_catalog():
             raise BadRequest('프로그램을 확인하세요.')
         query['data.platform'] = platform
 
-    command = re.fullmatch(r'/([a-zA-Z0-9][a-zA-Z0-9_-]{0,99})', q)
+    command = re.fullmatch(r'/([a-zA-Z0-9_-]{1,100})', q)
     groups = [(command[1],)] if command else query_groups(q)
     registrant_matches = {}
-    declarations = []
+    declarations = {}
     if command:
         declarations = _installation_matches(command[1], skill_only=True, filters=query)
-        query.update({'$or': declarations} if declarations else {'_id': {'$in': []}})
+        query.update({'$or': _installation_filters(declarations)} if declarations else {'_id': {'$in': []}})
     elif q:
-        if re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}', q):
+        if re.fullmatch(r'[a-zA-Z0-9._-]{1,100}', q) and re.search(r'[a-zA-Z0-9]', q):
             declarations = _installation_matches(q, skill_only=False, filters=query)
         patterns = list(dict.fromkeys(word for group in _candidate_groups(groups) for word in group))
         pattern = literal_pattern(patterns)
@@ -493,7 +531,7 @@ def search_catalog():
             alternatives.append({'owner': {'$in': list(registrant_matches)}})
         if q.isascii() and q.isdigit() and int(q) < 2 ** 63:
             alternatives.append({'_id': int(q)})
-        query['$or'] = alternatives + declarations
+        query['$or'] = alternatives + _installation_filters(declarations)
     # Facets describe the same text/type/category candidates before selecting
     # an organization. Compute in Mongo, before the evaluation cap, and only
     # when requested by the browser; MCP clients keep their bounded read path.
@@ -515,7 +553,7 @@ def search_catalog():
     # Only release validity fields participate; no filenames, paths or package data.
     projection.update({'versions.n': 1, 'versions.deleted': 1, 'versions.withdrawn': 1})
     total = db().tools.count_documents(query, maxTimeMS=5000)
-    rows = _candidates(query, projection, '' if command else q, groups, registrant_matches, mode, declarations)
+    rows = _candidates(query, projection, q, groups, registrant_matches, mode, declarations)
     # Resolve actual registering accounts in one query, not a user lookup per
     # result. data.owner is an editable contact label, not the registrar.
     registrants = {user['_id']: user.get('name', '') for user in db().users.find(
@@ -551,7 +589,8 @@ def search_catalog():
               'owner': '담당자 이름', 'registrant': '등록자 이름'}
     for row in rows:
         tid, data = row['_id'], row['data']
-        declared = bool(command or row.get('_searchDeclaration'))
+        declared = bool(row.get('_searchDeclaration'))
+        partial = bool(row.get('_searchPartial'))
         exact, matches, weight, fields = ((True, 1, 1, []) if command else
             relevance(row, q, groups, registrants.get(row.get('owner'), '')))
         signal = signals.get(tid)
@@ -565,7 +604,7 @@ def search_catalog():
         if mode == 'recommended':
             # Curation and organization preference only break equal textual
             # relevance; neither can outrank a stronger search match.
-            key = (-int(declared), -int(exact), -matches, -weight, -int(curated),
+            key = (-int(declared), -int(exact), -int(partial), -matches, -weight, -int(curated),
                    -min(15, signal['score'] if signal else 0), *rank_key)
         elif mode == 'newest':
             key = (-row.get('created', 0), tid)
@@ -576,12 +615,17 @@ def search_catalog():
         else:
             key = rank_key
         reasons = []
-        if command:
+        if command and declared:
             reasons.append('현재 배포 버전의 스킬 호출명이 정확히 일치합니다.')
         elif declared:
             reasons.append('현재 배포 버전의 설치 이름이 정확히 일치합니다.')
+        elif partial:
+            reasons.append('현재 배포 버전의 설치 이름에 검색어가 포함됩니다.')
         elif exact:
-            reasons.append('이름 또는 항목 번호가 정확히 일치합니다.')
+            if INITIAL.search(compact(q)):
+                reasons.append('도구 이름이 입력한 초성과 일치합니다.')
+            else:
+                reasons.append('이름 또는 항목 번호가 정확히 일치합니다.')
         elif fields:
             reasons.append('검색어 또는 비슷한 업무 표현이 ' + ', '.join(labels[f] for f in fields) + '에 포함됩니다.')
         if signal:

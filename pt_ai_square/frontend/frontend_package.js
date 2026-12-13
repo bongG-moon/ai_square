@@ -2,6 +2,10 @@
 // Keep import history outside submitted metadata. Removing a file does not make
 // previously imported fields an empty first import again.
 const packageMetadataDrafts=new WeakSet();
+function packageUsageExample(result){
+ const text=result.metadata?.usageExample??result.package?.usageExample;
+ return typeof text==='string'?text.trim():'';
+}
 function hasImportedPackageMetadata(d){return !!d&&packageMetadataDrafts.has(d);}
 function updatePackageIdentity(){
  const item=runtime.releaseId?getItem(runtime.releaseId):null;if(!item)return null;
@@ -40,13 +44,13 @@ function packagePanel(d){
  const info=p.result.package;
  const difference=packageIdentityDifference(d);
  const identityNotice=difference?`<div class="ws-package-facts" role="status"><strong>기존 도구의 새 버전으로 연결됩니다.</strong><span>유지할 플랫폼 packageId <b>${esc(difference.packageId)}</b></span><span>새 파일의 원본 packageId <b>${esc(difference.received)}</b></span><small>파일의 식별자가 달라도 게시할 수 있습니다. 원본 ZIP은 그대로 보관합니다.</small></div>`:'';
- return `<div class="ws-package"><div class="ws-package-heading">${icon('file-check-2')}<strong>배포 정보 확인 완료</strong><span class="ws-badge">${esc(info.type)}</span></div><p>${esc(info.name)} · ${esc(info.platform)}</p><small>필수 파일 확인 · 원본 그대로 배포 · 실행 검증 제외</small>${skillHint}${identityNotice}${info.workflow?.steps?.length?`<p>동작 흐름 ${info.workflow.steps.length}단계가 상세 화면에 함께 표시됩니다.</p>`:''}<div class="ws-package-facts"><span>파일의 원본 packageId <b>${esc(info.packageId||'')}</b></span><span>시작 파일 <b>${esc(info.entryPoint)}</b></span><span>필요 환경 <b>${esc(info.requirements.join(' · ')||'별도 기재 없음')}</b></span></div><button type="button" class="sq-link" data-package-apply>${p.applied?'배포 정보 다시 적용':'배포 정보를 입력란에 적용'}</button><small>이름·소개·유형·설치 안내 등이 바뀝니다. 조직·업무 분야·담당자·조회 권한은 유지됩니다.</small></div>`;
+ return `<div class="ws-package"><div class="ws-package-heading">${icon('file-check-2')}<strong>배포 정보 확인 완료</strong><span class="ws-badge">${esc(info.type)}</span></div><p>${esc(info.name)} · ${esc(info.platform)}</p><small>필수 파일 확인 · 원본 그대로 배포 · 실행 검증 제외</small>${skillHint}${identityNotice}${info.workflow?.steps?.length?`<p>동작 흐름 ${info.workflow.steps.length}단계가 상세 화면에 함께 표시됩니다.</p>`:''}<div class="ws-package-facts"><span>파일의 원본 packageId <b>${esc(info.packageId||'')}</b></span><span>시작 파일 <b>${esc(info.entryPoint)}</b></span><span>필요 환경 <b>${esc(info.requirements.join(' · ')||'별도 기재 없음')}</b></span></div><button type="button" class="sq-link" data-package-apply>${p.applied?'배포 정보 다시 적용':'배포 정보를 입력란에 적용'}</button><small>이름, 소개, 유형과 설치 안내가 바뀝니다. ${packageUsageExample(p.result)?'AI 사용 예시도 파일의 내용으로 바뀝니다. ':''}조직, 업무 분야, 담당자와 조회 권한은 유지됩니다.</small></div>`;
 }
 function decoratePackageForm(form){
  if(form.id!=='sq-register-form')return;
  const d=runtime.draft;
  if(runtime.step===1){
-  form.insertAdjacentHTML('afterbegin',`<section class="ws-package-import" data-upload="artifact" aria-label="배포 파일 첨부"><div class="ws-package-import-main"><span class="ws-package-import-icon">${icon('cloud-upload')}</span><div><strong>배포 파일을 여기에 놓으세요</strong><p>배포 Skill로 만든 파일은 이름과 설명을 불러옵니다. 일반 파일도 첨부할 수 있어요.</p><small>ZIP, AX 확장, EXE, MSI, PS1, MD / 최대 128MB</small></div><button type="button" class="sq-secondary" data-file-pick="artifact">${icon('plus')} 배포 파일에서 불러오기</button><input type="file" name="artifact" accept=".zip,.axextension,.exe,.msi,.ps1,.md" class="sq-sr" aria-label="배포 파일 선택"></div>${d.file?`<div class="ws-selected-file" aria-live="polite">${icon('file')}<span><strong>${esc(d.file.name)}</strong><small>${fileSize(d.file.size)} / 게시할 때 업로드</small></span><button type="button" class="sq-icon" data-file-remove="artifact" aria-label="선택한 배포 파일 취소">${icon('x')}</button></div>`:''}</section>`);
+  form.insertAdjacentHTML('afterbegin',`<section class="ws-package-import" data-upload="artifact" aria-label="배포 파일 첨부"><div class="ws-package-import-main"><span class="ws-package-import-icon">${icon('cloud-upload')}</span><div><strong>배포 파일을 여기에 놓으세요</strong><p>배포 Skill로 만든 파일에서 이름, 설명, AI 사용 예시를 불러옵니다. 일반 파일도 첨부할 수 있어요.</p><small>ZIP, AX 확장, EXE, MSI, PS1, MD / 최대 128MB</small></div><button type="button" class="sq-secondary" data-file-pick="artifact">${icon('plus')} 배포 파일에서 불러오기</button><input type="file" name="artifact" accept=".zip,.axextension,.exe,.msi,.ps1,.md" class="sq-sr" aria-label="배포 파일 선택"></div>${d.file?`<div class="ws-selected-file" aria-live="polite">${icon('file')}<span><strong>${esc(d.file.name)}</strong><small>${fileSize(d.file.size)} / 게시할 때 업로드</small></span><button type="button" class="sq-icon" data-file-remove="artifact" aria-label="선택한 배포 파일 취소">${icon('x')}</button></div>`:''}</section>`);
  }
  if(d.mode==='file'&&d.file){
   const anchor=form.querySelector('[data-upload="artifact"]')||form.querySelector('.ws-package-import');
@@ -55,9 +59,12 @@ function decoratePackageForm(form){
  }
  if(runtime.releaseId)form.insertAdjacentHTML('afterbegin',updatePackagePanel());
 }
-function applyPackageFields(d,result){
+function applyPackageFields(d,result,applyExample=true){
  if(runtime.publishBusy)return;
  for(const key of ['name','desc','platform','type','environment','changes','guide'])d[key]=result.metadata[key];
+ const example=packageUsageExample(result);
+ // Older packages do not carry an example. Never erase the author's text.
+ if(applyExample&&example)d.usageExample=example;
  d.workflow=result.metadata.workflow||null;
  d.workTags=result.metadata.workTags.join(', ');
  d.mode='file';d.packageInspection.applied=true;d.packageInspection.awaitingConfirmation=false;packageMetadataDrafts.add(d);
@@ -79,9 +86,10 @@ function confirmPackageReplacement(d,file,check){
   captureDraft();applyPackageFields(d,check.result);wizard();
  };
  apply.packageInspection=check;check.awaitingConfirmation=true;runtime.packageApplyConfirmation=apply;
+ const example=packageUsageExample(check.result);
  ask('신규 파일 내용을 적용하시겠습니까?',
-  '이름, 소개, 유형, 설치 안내와 동작 흐름을 새 파일의 내용으로 바꿉니다. 조직, 업무 분야, 담당자와 조회 권한은 유지합니다. 취소하면 선택한 파일은 유지하고 입력한 내용은 바꾸지 않습니다.',
-  apply,'새 파일 내용 적용',`<div class="ws-package-replacement"><span>${icon('file-check-2')} ${esc(file.name)}</span><strong>${esc(check.result.metadata.name)}</strong><p>${esc(check.result.metadata.desc)}</p></div>`);
+  `이름, 소개, 유형, 설치 안내와 동작 흐름을 새 파일의 내용으로 바꿉니다. ${example?'AI 사용 예시도 아래 내용으로 바꿉니다. ':''}조직, 업무 분야, 담당자와 조회 권한은 유지합니다. 취소하면 선택한 파일은 유지하고 입력한 내용은 바꾸지 않습니다.`,
+  apply,'새 파일 내용 적용',`<div class="ws-package-replacement"><span>${icon('file-check-2')} ${esc(file.name)}</span><strong>${esc(check.result.metadata.name)}</strong><p>${esc(check.result.metadata.desc)}</p>${example?`<p><b>AI 사용 예시</b><br>${esc(example)}</p>`:''}</div>`);
 }
 async function inspectSelectedPackage(file,{replacement=runtime.draft?.packageInspection?.replacement||false}={}){
  const d=runtime.draft;
@@ -97,7 +105,14 @@ async function inspectSelectedPackage(file,{replacement=runtime.draft?.packageIn
   if(runtime.publishBusy){check.state='ready';check.result=result;return;}
   // Keep edits entered while the request was in flight.
   captureDraft();check.state='ready';check.result=result;
-  if(result.recognized&&d.mode==='file'&&!replacement&&!runtime.releaseId&&!d.name.trim()&&!d.desc.trim())applyPackageFields(d,result);
+  if(result.recognized&&d.mode==='file'&&!replacement&&!runtime.publishAttempt){
+   const keepExample=d.usageExample?.trim()||(typeof registrationUsageExampleEdited==='function'&&registrationUsageExampleEdited());
+   if(!runtime.releaseId&&!d.name.trim()&&!d.desc.trim())applyPackageFields(d,result,!keepExample);
+   else if(!keepExample){
+    const example=packageUsageExample(result);
+    if(example)d.usageExample=example;
+   }
+  }
  }catch(error){
   if(runtime.draft!==d||d.file!==file||d.packageInspection!==check)return;
   check.state='error';check.error=error.message;

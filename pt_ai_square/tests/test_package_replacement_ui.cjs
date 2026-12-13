@@ -13,7 +13,7 @@ const context={runtime:{draft:fresh(),step:1,releaseId:null},work:{ideaFiles:[]}
  ask(title,copy,callback,label,extra){context.runtime.confirm=callback;confirmation.open=true;prompts.push({title,copy,callback,label,extra});}};
 vm.createContext(context);
 for(const file of ['frontend_upload.js','frontend_package.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../frontend',file),'utf8'),context);
-const declaration=name=>({recognized:true,metadata:{name,desc:name+' 설명',platform:'Claude',type:'Skill',environment:'Python',changes:'개선',guide:name+' 설치',workTags:['보고서'],workflow:{steps:[{title:name}]}},package:{packageId:name,name,type:'Skill',platform:'Claude',entryPoint:'SKILL.md',requirements:[]}});
+const declaration=name=>({recognized:true,metadata:{name,desc:name+' 설명',usageExample:name+' 요청',platform:'Claude',type:'Skill',environment:'Python',changes:'개선',guide:name+' 설치',workTags:['보고서'],workflow:{steps:[{title:name}]}},package:{packageId:name,name,type:'Skill',platform:'Claude',entryPoint:'SKILL.md',requirements:[]}});
 const file=name=>({name:name+'.zip',size:1024});
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const resolve=async result=>{requests.shift().resolve(result);await tick();};
@@ -29,21 +29,26 @@ const accept=()=>{const fn=context.runtime.confirm;context.runtime.confirm=null;
  // Drag/drop uses the same validation and automatic fill as the picker.
  const first=file('첫 파일');drop([first]);await resolve(declaration('첫 제목'));let d=context.runtime.draft;
  assert.equal(d.file,first);assert.equal(d.name,'첫 제목');assert.equal(prompts.length,0);
+ assert.equal(d.usageExample,'첫 제목 요청');
  assert.equal(d.workflow.steps[0].title,'첫 제목');
  assert.equal(d.owner,'등록자');assert.equal(d.org,'장비팀');assert.equal(d.approval,true);
  form.html='';context.decoratePackageForm(form);assert.match(form.html,/첫 파일\.zip/);assert.match(form.html,/data-file-remove="artifact"/);
  // Replacing a ZIP preserves edits until an explicit confirmation, including edits during inspection.
  const second=file('두 번째 파일');edits={name:'직접 고친 제목',guide:'직접 적은 안내'};drop([second]);
- edits={desc:'검사 중 입력한 소개'};await resolve(declaration('두 번째 제목'));
+ edits={desc:'검사 중 입력한 소개',usageExample:'검사 중 입력한 예시'};await resolve(declaration('두 번째 제목'));
+ assert.equal(d.usageExample,'검사 중 입력한 예시');
  assert.equal(d.name,'직접 고친 제목');assert.equal(d.desc,'검사 중 입력한 소개');assert.equal(d.guide,'직접 적은 안내');
  assert.equal(d.workflow.steps[0].title,'첫 제목');
  assert.equal(prompts.length,1);assert.equal(prompts[0].title,'신규 파일 내용을 적용하시겠습니까?');
  assert.match(prompts[0].extra,/두 번째 파일/);assert.match(prompts[0].extra,/두 번째 제목/);
+ assert.match(prompts[0].extra,/두 번째 제목 요청/);
  accept();assert.equal(d.name,'두 번째 제목');assert.equal(d.desc,'두 번째 제목 설명');assert.equal(d.guide,'두 번째 제목 설치');
  assert.equal(d.workflow.steps[0].title,'두 번째 제목');
+ assert.equal(d.usageExample,'두 번째 제목 요청');
  assert.equal(d.org,'장비팀');assert.equal(d.category,'설비');assert.equal(d.approval,true);assert.equal(context.runtime.step,1);
  // Declining keeps the new file but leaves user-facing metadata untouched, with manual apply available.
  const third=file('세 번째 파일');drop([third]);await resolve(declaration('세 번째 제목'));decline();
+ assert.equal(d.usageExample,'두 번째 제목 요청');
  assert.equal(d.file,third);assert.equal(d.name,'두 번째 제목');assert.equal(d.packageInspection.applied,undefined);
  assert.equal(d.workflow.steps[0].title,'두 번째 제목');
  assert.match(context.packagePanel(d),/data-package-apply/);

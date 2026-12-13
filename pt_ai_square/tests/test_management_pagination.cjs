@@ -43,10 +43,12 @@ test('eleven admin tools render ten then one, preserving every tool action and t
  assert.equal(h.c.work.toolsPage,2);assert.equal(h.c.state.page,4);
 });
 
-test('admin summary leaves registration to the header and separates trash from daily actions',()=>{
+test('admin summary leaves registration to the header and exposes a direct trash button',()=>{
  const h=setup([tool(1,{name:'문서 "모음"',ownerId:'admin'})]),html=h.render();
  assert.doesNotMatch(html,/data-action="register"/);
- assert.match(html,/data-action="recommendation-settings".*<details class="ws-row-more"[^>]*><summary aria-label="문서 &quot;모음&quot; 추가 작업".*data-action="delete-tool".*휴지통으로 이동.*<\/details>/);
+ assert.match(html,/class="ws-summary ws-admin-summary"/);
+ assert.match(html,/data-action="recommendation-settings".*data-action="delete-tool"[^>]*aria-label="문서 &quot;모음&quot; 삭제"><svg data-icon="trash-2"/);
+ assert.doesNotMatch(html,/ws-row-more/);
  h.c.state.route='manage';
  const owner=h.render();
  assert.match(owner,/data-action="register"/);

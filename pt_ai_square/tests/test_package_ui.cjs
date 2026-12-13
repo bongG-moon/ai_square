@@ -21,6 +21,17 @@ const fresh=()=>({file:{name:'test.zip'},mode:'file',name:'',desc:'',org:'장비
  assert.equal(d.name,'선언 이름');assert.equal(d.guide,'안내');assert.equal(d.approval,true);assert.equal(d.org,'장비팀');assert.equal(d.owner,'사번 사용자');
  assert.equal(context.packageBlockingError(d),'');
  assert.ok(context.packagePanel(d).includes('필수 파일 확인'));
+ const withExample={...result,metadata:{...result.metadata,usageExample:'예시 요청'}};
+ d=context.runtime.draft=fresh();pending=context.inspectSelectedPackage(d.file);
+ d.usageExample='검사 중 입력';requests.shift().resolve(withExample);await pending;
+ assert.equal(d.name,result.metadata.name);assert.equal(d.usageExample,'검사 중 입력');
+ context.applyPackageFields(d,withExample);assert.equal(d.usageExample,'예시 요청');
+ context.applyPackageFields(d,result);assert.equal(d.usageExample,'예시 요청','a legacy package has no text to overwrite saved examples');
+ d=context.runtime.draft=fresh();d.name='이전 이름';d.usageExample='유지할 예시';context.runtime.releaseId=1;
+ pending=context.inspectSelectedPackage(d.file);requests.shift().resolve(withExample);await pending;
+ assert.equal(d.name,'이전 이름');assert.equal(d.usageExample,'유지할 예시');
+ context.applyPackageFields(d,withExample);assert.equal(d.usageExample,'예시 요청');
+ context.runtime.releaseId=null;
  d=context.runtime.draft=fresh();d.name='직접 작성';
  pending=context.inspectSelectedPackage(d.file);requests.shift().resolve(result);await pending;
  assert.equal(d.name,'직접 작성');context.applyPackageFields(d,result);assert.equal(d.name,'선언 이름');

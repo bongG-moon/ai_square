@@ -11,6 +11,8 @@ async function publish(){
  const metadata=JSON.stringify({...d,file:undefined,sample:undefined,packageInspection:undefined}),target=runtime.releaseId||null,file=d.mode==='file'?d.file:null;
  // Match the API's publish identity fields; preview state and revision checks are not content.
  const identity=Object.fromEntries(['name','desc','owner','platform','type','guide','environment','changes','org','orgId','category','categoryId'].map(key=>[key,String(d[key]??'').trim()]));
+ // Keep prior pending receipts valid for drafts with no example.
+ if(d.usageExample?.trim())identity.usageExample=d.usageExample.trim();
  identity.approval=!!d.approval;identity.workflow=d.workflow||null;identity.installProfile=d.installProfile||null;
  identity.workTags=[...new Set((Array.isArray(d.workTags)?d.workTags:String(d.workTags||'').split(/[,，\n]/)).map(tag=>tag.trim().replace(/\s+/g,' ')).filter(Boolean))];
  identity.mode=d.mode;identity.url=d.mode==='url'?String(d.url||'').trim():'';

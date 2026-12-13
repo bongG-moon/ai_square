@@ -29,6 +29,7 @@
     addField('조직', lookup(options?.organizations, m.orgId));
     addField('업무', lookup(options?.categories, m.categoryId));
     addField('관련 업무', (m.workTags || []).join(' · '));
+    if (m.usageExample) addField('AI 사용 예시', m.usageExample);
     addField('변경 내용', m.changes);
     addField('필요 환경', m.environment);
     addField('확인 기한', new Date(draft.expires * 1000).toLocaleString('ko-KR'));
